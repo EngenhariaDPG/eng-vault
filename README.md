@@ -2,7 +2,25 @@
 
 Aplicativo desktop local-first, desenvolvido em Rust, para controle de revisões de arquivos de projetos de engenharia. O MVP permite manter projetos locais ou dentro de uma pasta sincronizada pelo Google Drive for desktop.
 
-> **Estado:** protótipo MVP 0.1 em desenvolvimento. Não usar como sistema de liberação de produto, registro legal ou fonte única de dados críticos sem validação e controles adicionais.
+> **Estado:** protótipo MVP 0.2 em desenvolvimento. Não usar como sistema de liberação de produto, registro legal ou fonte única de dados críticos sem validação e controles adicionais.
+
+## Interface
+
+Desde a 0.2 o EngVault usa o mesmo visual da suíte Eng (Eng CRM / Eng ERP): Tauri 2 + Svelte 5 +
+Tailwind 4, fonte IBM Plex, tema grafite (padrão) e claro "papel", barra superior com menu, faixa de
+ferramentas e rodapé com atalhos. A cor de destaque é **âmbar/cobre** (`app/src/tema.css`), para não
+confundir com o azul do CRM e o índigo do ERP. Componentes e ícones foram copiados do ENG-CLAUDE
+(`app/src/app.css`, `app/src/lib/ui/`); ao mudar um deles lá, copie aqui também.
+
+Atalhos: `Alt+1` artefatos, `Alt+2` Kaizen, `N` novo, `F5` atualizar do disco, `Ctrl+Enter` salva no modal.
+
+## Estrutura do código
+
+```text
+nucleo/     regras (revisões, Kaizen) — sem interface, com os testes
+src-tauri/  janela Tauri: comandos que a tela chama (comandos.rs) e o formato da tela (tela.rs)
+app/        telas em Svelte (telas/, lib/ui/ copiados do Eng), modo de demonstração em lib/demo.ts
+```
 
 ## O que já está no MVP
 
@@ -11,6 +29,9 @@ Aplicativo desktop local-first, desenvolvido em Rust, para controle de revisões
 - Registrar revisões com responsável e justificativa obrigatórios.
 - Preservar cada revisão como conteúdo imutável identificado por SHA-256.
 - Exportar uma revisão específica para editar no software de origem.
+- Escolher a revisão-base ao registrar uma revisão nova (a versão que foi aberta para editar).
+- Ler uma vez só as cópias de conflito que o Google Drive cria (`<id> (1).json`), com aviso.
+- Mostrar datas na hora local do computador.
 - Detectar avisos de ramificação simples quando várias alterações partem da mesma revisão-base.
 - Registrar melhorias pelo ciclo PDCA, com problema, evidências, linha de base, critério de sucesso, ação, riscos e resultado de verificação.
 - Vincular melhorias a artefatos e registrar responsável, etapa, justificativa de cada atualização e histórico imutável.
@@ -54,15 +75,20 @@ O desenho busca apoiar boas práticas relacionadas a identificação, preservaç
 
 ## Compilar
 
-Requer Rust estável e dependências de compilação da biblioteca gráfica da plataforma.
+Requer Rust estável, Node 22 + pnpm e, no Linux, `libwebkit2gtk-4.1-dev`.
 
 ```bash
-cargo run
-cargo test
-cargo build --release
+cargo test -p engvault-nucleo          # testes das regras
+pnpm --dir app install
+pnpm --dir app dev                     # telas no navegador, modo demonstração (dados de exemplo)
+app/node_modules/.bin/tauri dev        # janela de verdade (na raiz do repositório)
+app/node_modules/.bin/tauri build      # instalador NSIS
 ```
 
-O executável Windows x64 do MVP foi compilado por alvo cruzado com `x86_64-pc-windows-gnu`; para reproduzir esse build em Linux, instale o alvo Rust e o MinGW correspondente e execute `cargo build --release --target x86_64-pc-windows-gnu`. O instalador e a assinatura digital ainda não foram configurados. O executável deve ser validado em uma máquina Windows antes de uso operacional.
+Instalador Windows a partir do Linux: `rustup target add x86_64-pc-windows-gnu`, instalar `mingw-w64`
+e `nsis`, e rodar `app/node_modules/.bin/tauri build --target x86_64-pc-windows-gnu --bundles nsis`.
+O instalador leva o `WebView2Loader.dll` e baixa o WebView2 se o Windows não tiver. Ainda sem
+assinatura digital; validar em uma máquina Windows antes de uso operacional.
 
 ## Próximas decisões e etapas
 

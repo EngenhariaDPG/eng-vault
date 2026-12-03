@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "padrao",
+  "description": "A janela principal só chama os comandos do EngVault; caixas de arquivo são abertas pelo Rust.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

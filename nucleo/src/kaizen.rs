@@ -1,23 +1,61 @@
-use crate::project;
+//! Registro de melhorias (Kaizen / ciclo PDCA) ligado aos artefatos do projeto.
+//!
+//! Cada melhoria é uma sequência de eventos em `ENGVAULT_DATA/improvements/<event_id>.json`.
+//! Salvar nunca edita um evento: acrescenta um novo, que aponta para o anterior
+//! (`parent_event_id`). O estado atual é o último evento da sequência.
+//!
+//! As etapas seguem um caminho controlado ([`ImprovementStatus::allowed_next`]) e não se chega a
+//! "Em verificação" ou "Incorporada" sem o resultado da verificação.
+
+use crate::projeto as project;
 use anyhow::{anyhow, Result};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, fs, path::Path};
+use std::{collections::HashMap, path::Path};
 use uuid::Uuid;
 
+/// Etapa da melhoria no ciclo PDCA.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ImprovementStatus {
+    /// Ideia registrada, ainda não avaliada.
     Idea,
+    /// Em avaliação (causa, esforço, risco).
     Evaluation,
+    /// Plano definido (Planejar).
     Planned,
+    /// Ação em execução (Fazer).
     InProgress,
+    /// Resultado sendo conferido (Verificar).
     Verification,
+    /// Adotada como padrão (Agir).
     Incorporated,
+    /// Encerrada sem adoção, com justificativa.
     NotAdopted,
 }
 
 impl ImprovementStatus {
+    /// Todas as etapas, na ordem do caminho normal.
+    pub const ALL: [Self; 7] = [
+        Self::Idea,
+        Self::Evaluation,
+        Self::Planned,
+        Self::InProgress,
+        Self::Verification,
+        Self::Incorporated,
+        Self::NotAdopted,
+    ];
+
+    /// Etapas para onde se pode ir a partir desta (inclui ficar na mesma).
+    /// A tela usa esta lista para só oferecer as opções válidas.
+    pub fn allowed_next(self) -> Vec<Self> {
+        Self::ALL
+            .into_iter()
+            .filter(|next| self.can_transition_to(*next))
+            .collect()
+    }
+
+    /// Nome da etapa em português, como aparece na tela.
     pub fn label(self) -> &'static str {
         match self {
             Self::Idea => "Ideia",
@@ -30,6 +68,7 @@ impl ImprovementStatus {
         }
     }
 
+    /// Regra de transição entre etapas. Ficar na mesma etapa é sempre permitido (atualizar dados).
     fn can_transition_to(self, next: Self) -> bool {
         if self == next {
             return true;
@@ -58,27 +97,46 @@ impl ImprovementStatus {
     }
 }
 
-#[derive(Debug, Clone, Default)]
+/// Os campos que o usuário preenche na tela (o que vira um evento ao salvar).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ImprovementDraft {
+    /// Título curto da melhoria (obrigatório).
     pub title: String,
+    /// Pessoa ou função responsável pela melhoria (obrigatório).
     pub owner: String,
+    /// Processo, conjunto, requisito ou artefato afetado.
     pub scope: String,
+    /// Problema ou oportunidade observada (obrigatório).
     pub problem: String,
+    /// Causa conhecida ou hipótese (opcional).
     pub cause_hypothesis: String,
+    /// Evidência inicial que motivou a melhoria.
     pub observation_evidence: String,
+    /// Linha de base: como o desempenho é hoje (obrigatório).
     pub baseline: String,
+    /// Resultado esperado / critério de sucesso (obrigatório).
     pub success_criteria: String,
+    /// Ação proposta (obrigatório).
     pub proposed_action: String,
+    /// Riscos e impactos (segurança, função, fabricação, custo, conformidade).
     pub risk_assessment: String,
+    /// Métrica usada para medir (opcional).
     pub metric: String,
+    /// Resultado da verificação (obrigatório para Em verificação e Incorporada).
     pub verification_result: String,
+    /// Evidências da verificação (arquivo, cálculo, teste, medição).
     pub verification_evidence: String,
+    /// Lição aprendida / o que vira padrão.
     pub lessons_learned: String,
+    /// Artefatos do projeto ligados à melhoria.
     pub related_artifact_ids: Vec<Uuid>,
+    /// Etapa pedida (`None` = Ideia).
     pub status: Option<ImprovementStatus>,
 }
 
 impl ImprovementDraft {
+    /// Rascunho preenchido com os dados de um evento (para continuar editando).
     pub fn from_event(event: &ImprovementEvent) -> Self {
         Self {
             title: event.title.clone(),
@@ -101,6 +159,8 @@ impl ImprovementDraft {
     }
 }
 
+/// Um evento do histórico de uma melhoria (imutável).
+#[allow(missing_docs)] // os campos repetem os do rascunho, documentados na tela
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ImprovementEvent {
     pub schema_version: u32,
@@ -129,19 +189,24 @@ pub struct ImprovementEvent {
     pub created_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone)]
+/// Uma melhoria com todo o histórico dela, em ordem.
+#[derive(Debug, Clone, Serialize)]
 pub struct Improvement {
+    /// Identificador da melhoria.
     pub id: Uuid,
+    /// Eventos em ordem de sequência (o último é o estado atual).
     pub history: Vec<ImprovementEvent>,
 }
 
 impl Improvement {
+    /// Estado atual (último evento).
     pub fn current(&self) -> &ImprovementEvent {
         self.history
             .last()
             .expect("a loaded improvement always contains at least one event")
     }
 
+    /// `true` se duas atualizações partem do mesmo evento (trabalho concorrente).
     pub fn has_branch(&self) -> bool {
         let mut parent_counts = HashMap::<Uuid, usize>::new();
         for event in &self.history {
@@ -153,33 +218,21 @@ impl Improvement {
     }
 }
 
+/// Lê todas as melhorias de `ENGVAULT_DATA/improvements/`.
+/// Cópias de conflito do Drive (mesmo `event_id`) são lidas uma vez só.
 pub(crate) fn load_improvements(
     base: &Path,
     warnings: &mut Vec<String>,
 ) -> Result<Vec<Improvement>> {
-    let events_dir = base.join("improvements");
+    let events: Vec<ImprovementEvent> = project::read_event_dir(
+        &base.join("improvements"),
+        "melhoria",
+        |e: &ImprovementEvent| (e.schema_version, e.event_id),
+        warnings,
+    )?;
     let mut grouped: HashMap<Uuid, Vec<ImprovementEvent>> = HashMap::new();
-    if !events_dir.exists() {
-        return Ok(Vec::new());
-    }
-    for entry in fs::read_dir(&events_dir)? {
-        let path = entry?.path();
-        if path.extension().and_then(|value| value.to_str()) != Some("json") {
-            continue;
-        }
-        match project::read_json::<ImprovementEvent>(&path) {
-            Ok(event) if event.schema_version <= project::SCHEMA_VERSION => {
-                grouped.entry(event.improvement_id).or_default().push(event);
-            }
-            Ok(_) => warnings.push(format!(
-                "Versão de registro Kaizen não suportada: {}",
-                path.display()
-            )),
-            Err(err) => warnings.push(format!(
-                "Registro Kaizen ilegível mantido sem alteração: {} ({err})",
-                path.file_name().unwrap_or_default().to_string_lossy()
-            )),
-        }
+    for event in events {
+        grouped.entry(event.improvement_id).or_default().push(event);
     }
     let mut improvements: Vec<Improvement> = grouped
         .into_iter()
@@ -202,6 +255,10 @@ pub(crate) fn load_improvements(
     Ok(improvements)
 }
 
+/// Grava uma melhoria nova (`improvement_id = None`) ou uma atualização de uma existente.
+///
+/// Confere campos obrigatórios, artefatos vinculados, transição de etapa e resultado da
+/// verificação; depois acrescenta um evento novo ao histórico.
 pub fn save_improvement(
     root: &Path,
     improvement_id: Option<Uuid>,
@@ -304,6 +361,7 @@ pub fn save_improvement(
     Ok(event)
 }
 
+/// Campos obrigatórios em toda gravação.
 fn validate_draft(draft: &ImprovementDraft, recorded_by: &str, change_note: &str) -> Result<()> {
     for (label, value) in [
         ("título", draft.title.as_str()),
@@ -329,6 +387,14 @@ fn validate_draft(draft: &ImprovementDraft, recorded_by: &str, change_note: &str
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn allowed_next_matches_rules() {
+        use ImprovementStatus::*;
+        assert_eq!(Idea.allowed_next(), vec![Idea, Evaluation, NotAdopted]);
+        assert!(NotAdopted.allowed_next() == vec![NotAdopted]);
+        assert!(Verification.allowed_next().contains(&Incorporated));
+    }
 
     fn valid_draft() -> ImprovementDraft {
         ImprovementDraft {

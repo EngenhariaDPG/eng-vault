@@ -1,0 +1,233 @@
+//! Comandos que a tela chama (`invoke('<nome>', { ... })`).
+//!
+//! Cada comando faz uma coisa só e, quando muda o projeto, devolve o projeto inteiro recarregado
+//! do disco — a tela nunca fica com uma cópia desatualizada. Os erros voltam como texto em
+//! português, prontos para o aviso da tela.
+
+use crate::tela::ProjetoTela;
+use engvault_nucleo::{
+    kaizen::{self, ImprovementDraft},
+    projeto::{self, RecentProject},
+};
+use rusqlite::Connection;
+use serde::Serialize;
+use std::{path::PathBuf, sync::Mutex};
+use tauri::{State, WebviewWindow};
+use tauri_plugin_dialog::DialogExt;
+use uuid::Uuid;
+
+/// Estado da janela: o índice local de projetos recentes.
+pub struct Estado {
+    /// Conexão com o índice local (`None` se não abriu).
+    pub db: Mutex<Option<Connection>>,
+    /// Motivo de o índice não ter aberto, para mostrar na tela.
+    pub falha_db: Option<String>,
+}
+
+/// Resultado dos comandos: erro vira texto para a tela.
+type Res<T> = Result<T, String>;
+
+/// Converte um erro do núcleo em texto (com a cadeia de causas).
+fn texto(e: anyhow::Error) -> String {
+    format!("{e:#}")
+}
+
+impl Estado {
+    /// Lista de recentes (vazia se o índice não abriu).
+    fn recentes(&self) -> Vec<RecentProject> {
+        let db = self.db.lock().expect("índice local travado");
+        db.as_ref()
+            .and_then(|db| projeto::recent_projects(db).ok())
+            .unwrap_or_default()
+    }
+
+    /// Põe o projeto na lista de recentes. Falha aqui não impede abrir o projeto.
+    fn lembrar(&self, raiz: &std::path::Path, nome: &str) {
+        if let Some(db) = self.db.lock().expect("índice local travado").as_ref() {
+            let _ = projeto::remember_project(db, raiz, nome);
+        }
+    }
+}
+
+/// O que a tela precisa ao abrir.
+#[derive(Serialize)]
+pub struct EstadoInicial {
+    /// Versão do programa (rodapé).
+    versao: &'static str,
+    /// Projetos recentes deste computador.
+    recentes: Vec<RecentProject>,
+    /// Aviso se o índice local não abriu.
+    aviso: Option<String>,
+}
+
+/// Versão, recentes e aviso do índice local.
+#[tauri::command]
+pub fn estado_inicial(estado: State<'_, Estado>) -> EstadoInicial {
+    EstadoInicial {
+        versao: env!("CARGO_PKG_VERSION"),
+        recentes: estado.recentes(),
+        aviso: estado
+            .falha_db
+            .as_ref()
+            .map(|e| format!("A lista de projetos recentes não abriu: {e}")),
+    }
+}
+
+/// Tira um projeto da lista de recentes (a pasta não é tocada) e devolve a lista nova.
+#[tauri::command]
+pub fn esquecer_recente(estado: State<'_, Estado>, pasta: String) -> Res<Vec<RecentProject>> {
+    if let Some(db) = estado.db.lock().expect("índice local travado").as_ref() {
+        projeto::forget_project(db, &PathBuf::from(&pasta)).map_err(texto)?;
+    }
+    Ok(estado.recentes())
+}
+
+// --- Caixas de diálogo do Windows (feitas no Rust, como no Eng CRM) -------------------------
+
+/// Abre a caixa "escolher pasta". `None` = cancelou.
+#[tauri::command]
+pub async fn escolher_pasta(janela: WebviewWindow, titulo: String) -> Res<Option<String>> {
+    let app = janela.clone();
+    let r = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title(titulo)
+            .set_parent(&app)
+            .blocking_pick_folder()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(r.and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
+}
+
+/// Abre a caixa "escolher arquivo". `None` = cancelou.
+#[tauri::command]
+pub async fn escolher_arquivo(janela: WebviewWindow, titulo: String) -> Res<Option<String>> {
+    let app = janela.clone();
+    let r = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title(titulo)
+            .set_parent(&app)
+            .blocking_pick_file()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(r.and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
+}
+
+/// Abre a caixa "salvar como", já com o nome do arquivo. `None` = cancelou.
+#[tauri::command]
+pub async fn escolher_destino(janela: WebviewWindow, nome: String) -> Res<Option<String>> {
+    let app = janela.clone();
+    let r = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title("Exportar esta revisão")
+            .set_file_name(nome)
+            .set_parent(&app)
+            .blocking_save_file()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(r.and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
+}
+
+// --- Projeto ----------------------------------------------------------------------------------
+
+/// Carrega o projeto da pasta e o põe nos recentes.
+fn carregar(estado: &Estado, pasta: &str) -> Res<ProjetoTela> {
+    let raiz = PathBuf::from(pasta);
+    let p = projeto::open_project(&raiz).map_err(texto)?;
+    estado.lembrar(&raiz, &p.info.name);
+    Ok(ProjetoTela::de(p))
+}
+
+/// Cria um projeto na pasta escolhida e já o abre.
+#[tauri::command]
+pub fn criar_projeto(estado: State<'_, Estado>, pasta: String, nome: String) -> Res<ProjetoTela> {
+    projeto::initialize_project(&PathBuf::from(&pasta), &nome).map_err(texto)?;
+    carregar(&estado, &pasta)
+}
+
+/// Abre (ou recarrega) o projeto da pasta.
+#[tauri::command]
+pub fn abrir_projeto(estado: State<'_, Estado>, pasta: String) -> Res<ProjetoTela> {
+    carregar(&estado, &pasta)
+}
+
+/// Registra um arquivo novo como artefato (revisão 1).
+#[tauri::command]
+pub fn adicionar_artefato(
+    estado: State<'_, Estado>,
+    pasta: String,
+    arquivo: String,
+    autor: String,
+    nota: String,
+) -> Res<ProjetoTela> {
+    projeto::add_artifact(&PathBuf::from(&pasta), &PathBuf::from(arquivo), &autor, &nota)
+        .map_err(texto)?;
+    carregar(&estado, &pasta)
+}
+
+/// Registra uma revisão nova de um artefato, a partir da revisão-base escolhida.
+#[tauri::command]
+pub fn adicionar_revisao(
+    estado: State<'_, Estado>,
+    pasta: String,
+    artefato: Uuid,
+    base: Option<Uuid>,
+    arquivo: String,
+    autor: String,
+    nota: String,
+) -> Res<ProjetoTela> {
+    projeto::add_revision(
+        &PathBuf::from(&pasta),
+        artefato,
+        base,
+        &PathBuf::from(arquivo),
+        &autor,
+        &nota,
+    )
+    .map_err(texto)?;
+    carregar(&estado, &pasta)
+}
+
+/// Copia o conteúdo de uma revisão para o destino escolhido (conferindo o hash).
+#[tauri::command]
+pub fn exportar_revisao(pasta: String, revisao: Uuid, destino: String) -> Res<()> {
+    let raiz = PathBuf::from(&pasta);
+    let p = projeto::open_project(&raiz).map_err(texto)?;
+    let r = projeto::find_revision(&p, revisao).ok_or("Revisão não encontrada no projeto.")?;
+    projeto::export_revision(&raiz, r, &PathBuf::from(destino)).map_err(texto)
+}
+
+/// Resposta de [`salvar_melhoria`]: o projeto recarregado e a melhoria gravada.
+#[derive(Serialize)]
+pub struct MelhoriaSalva {
+    /// Projeto recarregado.
+    projeto: ProjetoTela,
+    /// Id da melhoria (nova ou existente).
+    melhoria: Uuid,
+    /// Número da atualização gravada.
+    sequencia: u32,
+}
+
+/// Grava uma melhoria nova (`melhoria = null`) ou uma atualização.
+#[tauri::command]
+pub fn salvar_melhoria(
+    estado: State<'_, Estado>,
+    pasta: String,
+    melhoria: Option<Uuid>,
+    rascunho: ImprovementDraft,
+    autor: String,
+    nota: String,
+) -> Res<MelhoriaSalva> {
+    let ev = kaizen::save_improvement(&PathBuf::from(&pasta), melhoria, &rascunho, &autor, &nota)
+        .map_err(texto)?;
+    Ok(MelhoriaSalva {
+        projeto: carregar(&estado, &pasta)?,
+        melhoria: ev.improvement_id,
+        sequencia: ev.sequence,
+    })
+}
