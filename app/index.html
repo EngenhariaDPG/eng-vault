@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="pt-BR" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="/icone.svg" />
+    <title>EngVault</title>
+    <style>
+      /* grafite já antes do JavaScript carregar (sem clarão branco), como no Eng CRM */
+      html, body { margin: 0; height: 100%; background: #1d1b19; }
+      #abertura { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+    </style>
+  </head>
+  <body>
+    <div id="abertura" aria-hidden="true"><img src="/icone.svg" alt="" width="56" height="56" /></div>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
