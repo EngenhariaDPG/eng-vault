@@ -4,7 +4,7 @@
 
 use crate::{
     ciclo::{self, Estado},
-    config,
+    config, pastas,
     pdf::{self, Cor, Fonte, Pdf},
     projeto::LoadedProject,
     propriedades, reserva,
@@ -44,6 +44,8 @@ pub struct Linha {
     pub versao: String,
     /// Quem está com o arquivo reservado (vazio = ninguém).
     pub reservado_por: String,
+    /// Pasta do documento (vazio = raiz).
+    pub pasta: String,
 }
 
 /// O que entra na lista.
@@ -51,20 +53,22 @@ pub struct Linha {
 pub struct Filtro {
     /// Só estes artefatos (a busca da tela); `None` = todos.
     pub ids: Option<Vec<Uuid>>,
-    /// Incluir os obsoletos.
+    /// Incluir os obsoletos (e os arquivados, que são sempre obsoletos).
     pub incluir_obsoletos: bool,
 }
 
 /// Monta as linhas, em ordem de código (os sem código no fim, por nome).
 pub fn linhas(p: &LoadedProject, filtro: &Filtro) -> Vec<Linha> {
     let cfg = config::atual(&p.configuration);
+    let org = pastas::organizacao(&p.folders);
     let mut v: Vec<Linha> = p
         .artifacts
         .iter()
         .filter(|a| filtro.ids.as_ref().is_none_or(|ids| ids.contains(&a.id)))
         .filter_map(|a| {
             let c = ciclo::ciclo_de(&p.lifecycle, a.id);
-            if c.estado == Estado::Obsoleto && !filtro.incluir_obsoletos {
+            let arquivado = org.arquivados.contains(&a.id);
+            if (c.estado == Estado::Obsoleto || arquivado) && !filtro.incluir_obsoletos {
                 return None;
             }
             let props = propriedades::atuais(&p.properties, a.id).0;
@@ -105,6 +109,7 @@ pub fn linhas(p: &LoadedProject, filtro: &Filtro) -> Vec<Linha> {
                     .map(|r| r.autor.clone())
                     .collect::<Vec<_>>()
                     .join(", "),
+                pasta: org.pasta_de(a.id).to_owned(),
             })
         })
         .collect();
@@ -278,7 +283,7 @@ pub fn xlsx(p: &LoadedProject, filtro: &Filtro) -> Result<Vec<u8>> {
         ),
     )
     .map_err(erro)?;
-    let colunas: [(&str, f64); 13] = [
+    let colunas: [(&str, f64); 14] = [
         ("Código", 16.0),
         ("Título", 42.0),
         ("Arquivo", 32.0),
@@ -292,6 +297,7 @@ pub fn xlsx(p: &LoadedProject, filtro: &Filtro) -> Result<Vec<u8>> {
         ("Liberado em", 12.0),
         ("Versão", 8.0),
         ("Reservado por", 16.0),
+        ("Pasta", 24.0),
     ];
     let lin0 = 3u32;
     for (c, (nome, larg)) in colunas.iter().enumerate() {
@@ -324,6 +330,7 @@ pub fn xlsx(p: &LoadedProject, filtro: &Filtro) -> Result<Vec<u8>> {
         }
         ws.write(r, 11, l.versao.as_str()).map_err(erro)?;
         ws.write(r, 12, l.reservado_por.as_str()).map_err(erro)?;
+        ws.write(r, 13, l.pasta.as_str()).map_err(erro)?;
     }
     let ultima = lin0 + linhas.len() as u32;
     ws.autofilter(lin0, 0, ultima.max(lin0), (colunas.len() - 1) as u16)

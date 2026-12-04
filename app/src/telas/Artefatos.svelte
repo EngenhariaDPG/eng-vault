@@ -4,7 +4,8 @@
   // - versão (v1, v2…) = cada arquivo registrado; revisão (Rev. 0, Rev. 1…) = emissão formal;
   // - reservar (check-out) / registrar alteração (check-in);
   // - estados: Em trabalho, Em revisão, Liberado, Obsoleto;
-  // - propriedades com código automático, busca avançada e lista mestra (etapa 2).
+  // - propriedades com código automático, busca avançada e lista mestra (etapa 2);
+  // - pastas lógicas, mover (botão ou arrastar) e arquivamento dos obsoletos (etapa 3).
   // A faixa de ferramentas segue a dos programas da suíte Eng.
   import { onMount } from 'svelte';
   import { api } from '$lib/api';
@@ -12,7 +13,7 @@
   import { contar, data, dataHora, hashCurto } from '$lib/formato';
   import { ESTADOS, rotuloRevisao } from '$lib/situacao';
   import { toast } from '$lib/toast.svelte';
-  import { nomeDoTipo, ultimaRevisao, type Artefato, type EstadoCiclo, type EventoReserva, type Revisao } from '$lib/tipos';
+  import { dentroDe, nomeDoTipo, ultimaRevisao, type Artefato, type EstadoCiclo, type EventoReserva, type Revisao } from '$lib/tipos';
   import Icone from '$lib/ui/Icone.svelte';
   import Badge from '$lib/ui/Badge.svelte';
   import Abas from '$lib/ui/Abas.svelte';
@@ -22,12 +23,17 @@
   import ModalReserva from './ModalReserva.svelte';
   import ModalListaMestra from './ModalListaMestra.svelte';
   import AbaPropriedades from './AbaPropriedades.svelte';
+  import ArvorePastas, { ARQUIVO } from './ArvorePastas.svelte';
+  import ModalMover from './ModalMover.svelte';
   import BuscaAvancada, { filtroVazio, passa, filtrosLigados, type Filtro } from './BuscaAvancada.svelte';
 
   let selecionado = $state<string | null>(app.projeto?.artefatos[0]?.id ?? null);
   let filtro = $state<Filtro>(filtroVazio());
   let aba = $state('propriedades');
   let modalLista = $state(false);
+  /** pasta escolhida na árvore ("" = todos; `ARQUIVO` = arquivados) */
+  let pastaAtual = $state('');
+  let modalMover = $state(false);
 
   // modais
   let modalAlteracao = $state(false);
@@ -43,6 +49,8 @@
   /** documentos em ordem de código (os sem código no fim, por nome), filtrados pela busca */
   const lista = $derived(
     projeto.artefatos
+      // pasta: a escolhida e as subpastas; os arquivados só aparecem no nó "Arquivo"
+      .filter((a) => (pastaAtual === ARQUIVO ? a.arquivado : !a.arquivado && dentroDe(a.pasta, pastaAtual)))
       .filter((a) => passa(a, filtro, app.autor))
       .sort((a, b) => {
         const ca = a.propriedades.codigo, cb = b.propriedades.codigo;
@@ -50,8 +58,8 @@
         return (ca ?? '').localeCompare(cb ?? '') || a.nome.localeCompare(b.nome);
       }),
   );
-  /** ids do resultado da busca para a lista mestra (`null` = busca vazia) */
-  const idsDaBusca = $derived(filtro.texto.trim() || filtrosLigados(filtro) ? lista.map((a) => a.id) : null);
+  /** ids do resultado da busca (pasta + filtros) para a lista mestra (`null` = tudo) */
+  const idsDaBusca = $derived(filtro.texto.trim() || filtrosLigados(filtro) || pastaAtual ? lista.map((a) => a.id) : null);
   const artefato = $derived(projeto.artefatos.find((a) => a.id === selecionado) ?? null);
   const totalVersoes = $derived(projeto.artefatos.reduce((n, a) => n + a.revisoes.length, 0));
 
@@ -136,6 +144,27 @@
     }
   }
 
+  /** Arquiva o obsoleto escolhido (ou o devolve à lista, se já está no Arquivo). */
+  async function alternarArquivo() {
+    if (!artefato || !app.autor.trim()) {
+      if (!app.autor.trim()) toast.erro('Informe o responsável na barra do topo.');
+      return;
+    }
+    try {
+      const arquivar = !artefato.arquivado;
+      app.projeto = await api.arquivar(projeto.raiz, artefato.id, arquivar, app.autor);
+      toast.ok(arquivar ? 'Documento arquivado (fica no nó Arquivo).' : 'Documento de volta à lista.');
+    } catch (e) {
+      toast.erro((e as Error).message);
+    }
+  }
+
+  /** Começa a arrastar uma linha: leva o id do documento para a árvore de pastas. */
+  function arrastar(e: DragEvent, a: Artefato) {
+    e.dataTransfer?.setData('application/x-engvault-artefatos', JSON.stringify([a.id]));
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+  }
+
   /** Exporta a versão liberada (a que vai para o cliente). */
   function exportarLiberada() {
     const v = artefato?.revisoes.find((x) => x.revision_id === artefato?.versao_liberada);
@@ -178,9 +207,18 @@
     <div class="faixa-grupo">
       <div class="faixa-botoes">
         <button class="faixa-botao" disabled={!artefato?.estados_permitidos.includes('liberado')} onclick={() => abrirEstado('liberado')}><Icone nome="emitir" tamanho={20} />Liberar</button>
-        <button class="faixa-botao" disabled={!artefato} onclick={() => abrirEstado()}><Icone nome="estado" tamanho={20} />Mudar estado</button>
+        <button class="faixa-botao" disabled={!artefato || !artefato.estados_permitidos.length} onclick={() => abrirEstado()}
+          title={artefato?.sem_ciclo ? 'A categoria deste documento não tem ciclo de vida' : ''}><Icone nome="estado" tamanho={20} />Mudar estado</button>
       </div>
       <div class="faixa-nome">Ciclo de vida</div>
+    </div>
+    <div class="faixa-grupo">
+      <div class="faixa-botoes">
+        <button class="faixa-botao" disabled={!artefato} onclick={() => (modalMover = true)} title="Mover para outra pasta (ou arraste para a árvore)"><Icone nome="pasta" tamanho={20} />Mover</button>
+        <button class="faixa-botao" disabled={!artefato || (artefato.estado !== 'obsoleto' && !artefato.arquivado)} onclick={alternarArquivo}
+          title={artefato?.arquivado ? 'Tirar do Arquivo' : 'Arquivar (só obsoletos)'}><Icone nome="arquivo" tamanho={20} />{artefato?.arquivado ? 'Desarquivar' : 'Arquivar'}</button>
+      </div>
+      <div class="faixa-nome">Organizar</div>
     </div>
     <div class="faixa-grupo">
       <div class="faixa-botoes">
@@ -196,11 +234,12 @@
     </div>
   </div>
 
-  <div class="grid min-h-0 flex-1 grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-3">
+  <div class="grid min-h-0 flex-1 grid-cols-[13.5rem_minmax(0,1.25fr)_minmax(0,1fr)] gap-3">
+    <ArvorePastas bind:selecionada={pastaAtual} />
     <!-- lista de artefatos -->
     <section class="card flex min-h-0 flex-col">
       <div class="card-titulo">
-        Artefatos
+        <span class="min-w-0 truncate">{pastaAtual === ARQUIVO ? 'Arquivo' : pastaAtual || 'Todos os documentos'}</span>
         <span class="font-normal t-legenda text-texto-3">{lista.length === projeto.artefatos.length ? contar(lista.length, 'documento', 'documentos') : `${lista.length} de ${projeto.artefatos.length}`}</span>
       </div>
       <BuscaAvancada bind:filtro />
@@ -218,7 +257,8 @@
             <tbody>
               {#each lista as a (a.id)}
                 {@const ultima = ultimaRevisao(a)}
-                <tr class="clicavel {selecionado === a.id ? 'selecionada' : ''}" onclick={() => (selecionado = a.id)}>
+                <tr class="clicavel {selecionado === a.id ? 'selecionada' : ''}" onclick={() => (selecionado = a.id)}
+                  draggable="true" ondragstart={(e) => arrastar(e, a)}>
                   <td class="max-w-0 font-mono t-legenda">
                     {#if a.propriedades.codigo}
                       <span class="truncate font-semibold {a.codigo_repetido ? 'text-perigo' : ''}" title={a.codigo_repetido ? 'Código repetido em outro documento' : a.propriedades.codigo}>{a.propriedades.codigo}</span>
@@ -235,7 +275,7 @@
                   <td class="font-mono t-legenda text-texto-2" title={a.propriedades.tipo ? nomeDoTipo(projeto.configuracao, a.propriedades.tipo) : ''}>{a.propriedades.tipo || ''}</td>
                   <td class="num font-mono">v{ultima?.revision_number}</td>
                   <td class="font-mono t-legenda whitespace-nowrap {a.revisao_formal === null ? 'text-texto-3' : ''}">{rotuloRevisao(a.revisao_formal)}</td>
-                  <td><Badge texto={ESTADOS[a.estado].rotulo} cor={ESTADOS[a.estado].cor} /></td>
+                  <td>{#if a.sem_ciclo}<Badge texto="Só versões" cor="cinza" />{:else}<Badge texto={ESTADOS[a.estado].rotulo} cor={ESTADOS[a.estado].cor} />{/if}</td>
                   <td class="max-w-0">
                     {#if a.reservas.length > 1}
                       <Badge texto="Conflito" cor="vermelho" />
@@ -269,8 +309,21 @@
       {#if !artefato}
         <Vazio titulo="Selecione um artefato" texto="Versões, estado e reservas aparecem aqui." />
       {:else}
-        <!-- avisos do artefato: reserva, conflito, divergência, travado -->
-        <div class="flex flex-col gap-2 px-3 pt-3 empty:hidden">
+        <!-- onde está + avisos do artefato: arquivado, reserva, conflito, divergência, travado -->
+        <div class="flex flex-col gap-2 px-3 pt-3">
+          <div class="flex items-center gap-1.5 t-legenda text-texto-3">
+            <Icone nome="pasta" tamanho={12} />
+            <button class="truncate hover:text-acento" title="Mostrar a pasta" onclick={() => (pastaAtual = artefato!.arquivado ? ARQUIVO : artefato!.pasta)}>{artefato.pasta || 'Raiz do projeto'}</button>
+            {#if artefato.propriedades.tipo}<span>· {nomeDoTipo(projeto.configuracao, artefato.propriedades.tipo)}</span>{/if}
+            {#if artefato.sem_ciclo}<span>· só versões (categoria sem ciclo de vida)</span>{/if}
+          </div>
+          {#if artefato.arquivado}
+            <div class="flex items-center gap-2 rounded-[3px] border border-borda bg-superficie-2 px-3 py-2 t-texto text-texto-2">
+              <Icone nome="arquivo" tamanho={16} />
+              <span class="min-w-0 flex-1">Arquivado: obsoleto guardado com todo o histórico, fora da lista do dia a dia e da lista mestra.</span>
+              <button class="btn btn-sm" onclick={alternarArquivo}>Desarquivar</button>
+            </div>
+          {/if}
           {#if artefato.reservas.length > 1}
             <div class="flex items-start gap-2 rounded-[3px] border border-perigo/30 bg-perigo-suave px-3 py-2 t-texto text-perigo">
               <Icone nome="alerta" tamanho={16} />
@@ -368,7 +421,8 @@
   </div>
 </div>
 
-<ModalAlteracao bind:aberto={modalAlteracao} artefato={alteracaoArtefato} base={alteracaoBase} onregistrado={(id) => (selecionado = id)} />
+<ModalAlteracao bind:aberto={modalAlteracao} artefato={alteracaoArtefato} base={alteracaoBase} pastaInicial={pastaAtual === ARQUIVO ? '' : pastaAtual} onregistrado={(id) => (selecionado = id)} />
 <ModalEstado bind:aberto={modalEstado} {artefato} sugerido={estadoSugerido} />
 <ModalReserva bind:aberto={modalReserva} {artefato} modo={reservaModo} reserva={reservaAlvo} />
 <ModalListaMestra bind:aberto={modalLista} {idsDaBusca} />
+<ModalMover bind:aberto={modalMover} artefatos={artefato ? [artefato] : []} />

@@ -9,7 +9,7 @@ use engvault_nucleo::{
     ciclo::{self, Estado},
     config::{self, DadosConfiguracao},
     kaizen::{self, ImprovementDraft},
-    lista_mestra,
+    lista_mestra, pastas,
     projeto::{self, RecentProject},
     propriedades::{self, Propriedades},
     reserva,
@@ -164,7 +164,7 @@ pub fn abrir_projeto(estado: State<'_, Janela>, pasta: String) -> Res<ProjetoTel
     carregar(&estado, &pasta)
 }
 
-/// Registra um arquivo novo como artefato (revisão 1).
+/// Registra um arquivo novo como artefato (versão 1), já na pasta `local`, se informada.
 #[tauri::command]
 pub fn adicionar_artefato(
     estado: State<'_, Janela>,
@@ -172,14 +172,14 @@ pub fn adicionar_artefato(
     arquivo: String,
     autor: String,
     nota: String,
+    local: Option<String>,
 ) -> Res<ProjetoTela> {
-    projeto::add_artifact(
-        &PathBuf::from(&pasta),
-        &PathBuf::from(arquivo),
-        &autor,
-        &nota,
-    )
-    .map_err(texto)?;
+    let raiz = PathBuf::from(&pasta);
+    let v = projeto::add_artifact(&raiz, &PathBuf::from(arquivo), &autor, &nota).map_err(texto)?;
+    // `local` = pasta lógica onde o documento entra (etapa 3); vazio/ausente = raiz
+    if let Some(local) = local.filter(|l| !l.trim().is_empty()) {
+        pastas::mover(&raiz, vec![v.artifact_id], &local, &autor).map_err(texto)?;
+    }
     carregar(&estado, &pasta)
 }
 
@@ -359,4 +359,69 @@ pub fn exportar_lista_mestra(
     }
     .map_err(texto)?;
     std::fs::write(&destino, bytes).map_err(|e| format!("Não foi possível gravar {destino}: {e}"))
+}
+
+// --- Pastas e arquivamento (etapa 3) ------------------------------------------------------------
+
+/// Cria uma pasta lógica.
+#[tauri::command]
+pub fn criar_pasta(
+    estado: State<'_, Janela>,
+    pasta: String,
+    caminho: String,
+    autor: String,
+) -> Res<ProjetoTela> {
+    pastas::criar_pasta(&PathBuf::from(&pasta), &caminho, &autor).map_err(texto)?;
+    carregar(&estado, &pasta)
+}
+
+/// Renomeia (ou move) uma pasta com tudo o que está dentro.
+#[tauri::command]
+pub fn renomear_pasta(
+    estado: State<'_, Janela>,
+    pasta: String,
+    de: String,
+    para: String,
+    autor: String,
+) -> Res<ProjetoTela> {
+    pastas::renomear_pasta(&PathBuf::from(&pasta), &de, &para, &autor).map_err(texto)?;
+    carregar(&estado, &pasta)
+}
+
+/// Remove uma pasta vazia.
+#[tauri::command]
+pub fn remover_pasta(
+    estado: State<'_, Janela>,
+    pasta: String,
+    caminho: String,
+    autor: String,
+) -> Res<ProjetoTela> {
+    pastas::remover_pasta(&PathBuf::from(&pasta), &caminho, &autor).map_err(texto)?;
+    carregar(&estado, &pasta)
+}
+
+/// Move documentos para uma pasta (`para` vazio = raiz).
+#[tauri::command]
+pub fn mover_artefatos(
+    estado: State<'_, Janela>,
+    pasta: String,
+    artefatos: Vec<Uuid>,
+    para: String,
+    autor: String,
+) -> Res<ProjetoTela> {
+    pastas::mover(&PathBuf::from(&pasta), artefatos, &para, &autor).map_err(texto)?;
+    carregar(&estado, &pasta)
+}
+
+/// Arquiva um documento obsoleto (`arquivado` = true) ou o devolve à lista.
+#[tauri::command]
+pub fn arquivar(
+    estado: State<'_, Janela>,
+    pasta: String,
+    artefato: Uuid,
+    arquivado: bool,
+    autor: String,
+) -> Res<ProjetoTela> {
+    pastas::arquivar(&PathBuf::from(&pasta), artefato, arquivado, &autor).map_err(texto)?;
+    carregar(&estado, &pasta)
 }

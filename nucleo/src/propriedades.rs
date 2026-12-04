@@ -114,7 +114,8 @@ pub fn gerar_codigo(
     existentes: &[String],
     agora: DateTime<Utc>,
 ) -> Result<String> {
-    let modelo = &cfg.dados.modelo_codigo;
+    // a categoria pode ter modelo próprio (etapa 3); senão, vale o do projeto
+    let modelo = cfg.modelo_do_tipo(tipo);
     if modelo.contains("{TIPO}") && tipo.is_empty() {
         return Err(anyhow!(
             "Escolha o tipo do documento antes de gerar o código."

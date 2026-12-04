@@ -1,5 +1,6 @@
 <script lang="ts">
-  // Configurações do projeto (etapa 2): código dos documentos, tipos, padrão da revisão formal e
+  // Configurações do projeto (etapas 2 e 3): código dos documentos, categorias (tipos) com regras
+  // próprias — ciclo de vida, modelo de código e padrão de revisão —, padrão da revisão formal e
   // cliente/obra padrão. Salvar grava um evento novo (vale o mais recente) — nada é reescrito.
   import { untrack } from 'svelte';
   import { api } from '$lib/api';
@@ -53,7 +54,7 @@
   }
 </script>
 
-<div class="mx-auto flex w-full max-w-5xl flex-col gap-3 px-5 py-4">
+<div class="mx-auto flex w-full max-w-6xl flex-col gap-3 px-5 py-4">
   <div class="flex items-end justify-between gap-4">
     <div>
       <h1 class="titulo-pagina">Configurações do projeto</h1>
@@ -106,17 +107,39 @@
 
   <section class="card">
     <div class="card-titulo">
-      Tipos de documento
-      <button class="btn btn-sm" onclick={() => d.tipos.push({ sigla: '', nome: '' })}><Icone nome="mais" tamanho={12} /> Adicionar tipo</button>
+      Categorias (tipos de documento)
+      <button class="btn btn-sm" onclick={() => d.tipos.push({ sigla: '', nome: '', ciclo: 'simples', modelo_codigo: null, padrao_revisao: null })}><Icone nome="mais" tamanho={12} /> Adicionar categoria</button>
     </div>
+    <p class="border-b border-borda px-4 py-2 t-legenda text-texto-3">
+      Cada categoria pode ter regras próprias. <b>Ciclo</b>: "Simples" libera direto; "Com revisão" exige passar por Em revisão (conferência);
+      "Sem ciclo" é só versões (fotos, correspondência, registros). <b>Modelo</b> e <b>Revisão</b> vazios = os do projeto.
+    </p>
     <table class="tabela table-fixed">
-      <thead><tr><th class="w-32">Sigla</th><th>Nome</th><th class="w-40">Em uso</th><th class="w-12"></th></tr></thead>
+      <thead><tr><th class="w-24">Sigla</th><th>Nome</th><th class="w-36">Ciclo de vida</th><th class="w-28">Revisão</th><th class="w-52">Modelo do código</th><th class="w-28">Em uso</th><th class="w-12"></th></tr></thead>
       <tbody>
         {#each d.tipos as t, i}
           {@const usado = emUso.has(t.sigla.toUpperCase())}
           <tr>
             <td><input class="input !h-7 font-mono uppercase" bind:value={t.sigla} maxlength="6" disabled={usado} title={usado ? 'Em uso: a sigla não muda' : ''} /></td>
             <td><input class="input !h-7" bind:value={t.nome} /></td>
+            <td>
+              <select class="input !h-7 t-legenda" bind:value={t.ciclo} aria-label="Ciclo de vida">
+                <option value="simples">Simples</option>
+                <option value="com_revisao">Com revisão</option>
+                <option value="sem_ciclo">Sem ciclo</option>
+              </select>
+            </td>
+            <td>
+              <select class="input !h-7 t-legenda" bind:value={t.padrao_revisao} aria-label="Padrão de revisão">
+                <option value={null}>Do projeto</option>
+                <option value="numeros">0, 1, 2…</option>
+                <option value="letras">A, B, C…</option>
+              </select>
+            </td>
+            <td>
+              <input class="input !h-7 font-mono t-legenda" placeholder="do projeto" aria-label="Modelo do código"
+                value={t.modelo_codigo ?? ''} oninput={(e) => (t.modelo_codigo = e.currentTarget.value.trim() ? e.currentTarget.value : null)} />
+            </td>
             <td class="t-legenda text-texto-2">{usado ? `${projeto.artefatos.filter((a) => a.propriedades.tipo === t.sigla.toUpperCase()).length} documento(s)` : '—'}</td>
             <td>
               <button class="btn btn-fantasma btn-sm" disabled={usado} aria-label="Remover tipo" title={usado ? 'Em uso: não pode ser removido' : 'Remover'}

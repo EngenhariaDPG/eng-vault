@@ -27,7 +27,7 @@ function artefato(nome: string, revs: [string, string, number][], divergir = fal
     id: aid, nome, divergente: divergir, revisoes, estado: 'em_trabalho', estados_permitidos: PERMITIDOS.em_trabalho,
     revisao_formal: null, versao_liberada: null, ciclo_divergente: false, ciclo: [], reservas: [], historico_reservas: [],
     propriedades: { codigo: null, titulo: '', tipo: '', disciplina: '', cliente: '', obra: '', art: '', extras: {} },
-    historico_propriedades: [], codigo_repetido: false,
+    historico_propriedades: [], codigo_repetido: false, pasta: '', arquivado: false, sem_ciclo: false,
   };
 }
 
@@ -35,11 +35,10 @@ function artefato(nome: string, revs: [string, string, number][], divergir = fal
 const CONFIG: Configuracao = {
   event_id: '00000000-0000-0000-0000-000000000000', autor: '', created_at: '1970-01-01T00:00:00Z',
   prefixo: 'DPG', modelo_codigo: '{PREFIXO}-{TIPO}-{SEQ}', padrao_revisao: 'numeros', cliente_padrao: 'INC Empreendimentos', obra_padrao: 'Unique Sabiá',
-  tipos: [
-    { sigla: 'DES', nome: 'Desenho' }, { sigla: 'MEM', nome: 'Memorial de cálculo' }, { sigla: 'RIG', nome: 'Plano de rigging' },
-    { sigla: 'LAU', nome: 'Laudo técnico' }, { sigla: 'REL', nome: 'Relatório' }, { sigla: 'ESP', nome: 'Especificação técnica' },
-    { sigla: 'ART', nome: 'ART' }, { sigla: 'PMOC', nome: 'PMOC' }, { sigla: 'OUT', nome: 'Outros' },
-  ],
+  tipos: ([
+    ['DES', 'Desenho'], ['MEM', 'Memorial de cálculo'], ['RIG', 'Plano de rigging'], ['LAU', 'Laudo técnico'], ['REL', 'Relatório'],
+    ['ESP', 'Especificação técnica'], ['ART', 'ART'], ['PMOC', 'PMOC'], ['OUT', 'Outros'],
+  ] as const).map(([sigla, nome]) => ({ sigla, nome, ciclo: 'simples' as const, modelo_codigo: null, padrao_revisao: null })),
 };
 
 /** Próximo código (só o modelo de fábrica, {PREFIXO}-{TIPO}-{SEQ}). */
@@ -73,7 +72,9 @@ const mesmo = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLo
 
 /** Muda o estado no projeto de exemplo, com as regras do núcleo. */
 function mudar(a: Artefato, para: EstadoCiclo, autor: string, nota: string, d = 0) {
-  if (!PERMITIDOS[a.estado].includes(para)) throw new Error('Transição não permitida.');
+  // regras do estado e da categoria (como `ciclo::mudar_estado`)
+  aplicarCategoria(a);
+  if (!a.estados_permitidos.includes(para)) throw new Error(a.sem_ciclo ? 'Esta categoria não tem ciclo de vida: só versões.' : 'Transição não permitida (veja as regras da categoria).');
   if (a.reservas.length) throw new Error(`O arquivo está reservado por ${a.reservas[0].autor}. Devolva a reserva antes de mudar o estado.`);
   const ant = a.ciclo[a.ciclo.length - 1];
   const n = a.ciclo.filter((e) => e.para === 'liberado').length;
@@ -144,6 +145,7 @@ const projeto: Projeto = {
   ],
   melhorias: [],
   configuracao: CONFIG,
+  pastas: ['01 Planos', '02 Desenhos', '02 Desenhos/Canteiro', '03 Memoriais', '04 ART e laudos'],
 };
 // cenário: plano liberado duas vezes, memorial em revisão, layout reservado por outra pessoa, ART liberada
 {
@@ -161,6 +163,20 @@ const projeto: Projeto = {
   salvarProps(projeto, layout, { ...base, codigo: null, titulo: 'Layout do canteiro e posição do guindaste', tipo: 'DES' }, true, 'DPG', '', 18);
   salvarProps(projeto, art, { ...base, codigo: null, titulo: 'ART do plano de rigging', tipo: 'ART' }, true, 'DPG', '', 15);
   plano.estado = 'liberado'; art.estado = 'liberado';
+  // pastas e um documento obsoleto arquivado
+  plano.pasta = '01 Planos'; layout.pasta = '02 Desenhos/Canteiro'; memorial.pasta = '03 Memoriais'; art.pasta = '04 ART e laudos';
+  const antigo = artefato('Layout_Canteiro_antigo.dwg', [['DPG', 'Primeiro estudo de layout', 40]]);
+  antigo.pasta = '02 Desenhos/Canteiro';
+  projeto.artefatos.push(antigo);
+  mudar(antigo, 'obsoleto', 'DPG', 'Substituído pelo layout atual', 19);
+  antigo.arquivado = true;
+}
+
+/** Regras da categoria no demo (mesmas de `ciclo.rs`): estados permitidos e "sem ciclo". */
+function aplicarCategoria(a: Artefato) {
+  const ciclo = projeto.configuracao.tipos.find((t) => t.sigla === a.propriedades.tipo)?.ciclo ?? 'simples';
+  a.sem_ciclo = ciclo === 'sem_ciclo';
+  a.estados_permitidos = ciclo === 'sem_ciclo' ? [] : PERMITIDOS[a.estado].filter((e) => !(ciclo === 'com_revisao' && a.estado === 'em_trabalho' && e === 'liberado'));
 }
 {
   const base = (t: Partial<Rascunho>): Rascunho => ({
@@ -189,9 +205,18 @@ let recentes: Recente[] = [
 /** Resposta de cada comando, como o Rust daria. Erros são lançados como texto. */
 export async function demo<T>(cmd: string, a: Record<string, any>): Promise<T> {
   await new Promise((r) => setTimeout(r, 120));
-  const copia = () => structuredClone(projeto) as T;
+  const copia = () => {
+    projeto.artefatos.forEach(aplicarCategoria);
+    // pastas usadas pelos documentos entram na lista (como no núcleo)
+    for (const a of projeto.artefatos) {
+      const partes = a.pasta ? a.pasta.split('/') : [];
+      partes.forEach((_, i) => { const c = partes.slice(0, i + 1).join('/'); if (!projeto.pastas.includes(c)) projeto.pastas.push(c); });
+    }
+    projeto.pastas.sort((x, y) => x.localeCompare(y));
+    return structuredClone(projeto) as T;
+  };
   switch (cmd) {
-    case 'estado_inicial': return { versao: '0.4.0 (demonstração)', recentes, aviso: null } as T;
+    case 'estado_inicial': return { versao: '0.5.0 (demonstração)', recentes, aviso: null } as T;
     case 'esquecer_recente': recentes = recentes.filter((r) => r.path !== a.pasta); return recentes as T;
     case 'escolher_pasta': return RAIZ as T;
     case 'escolher_arquivo': return 'C:\\Users\\Denys\\Desktop\\Layout_Canteiro.dwg' as T;
@@ -206,7 +231,7 @@ export async function demo<T>(cmd: string, a: Record<string, any>): Promise<T> {
       let art = projeto.artefatos.find((x) => x.id === a.artefato);
       if (art && art.estado !== 'em_trabalho') throw new Error('O arquivo não está Em trabalho: não aceita versão nova.');
       if (art?.reservas.some((r) => !mesmo(r.autor, a.autor))) throw new Error(`O arquivo está reservado por ${art.reservas[0].autor}.`);
-      if (!art) { art = artefato(nome, []); projeto.artefatos.push(art); }
+      if (!art) { art = artefato(nome, []); art.pasta = a.local ?? ''; projeto.artefatos.push(art); }
       const base = art.revisoes.find((r) => r.revision_id === a.base) ?? art.revisoes[art.revisoes.length - 1];
       art.revisoes.push({
         revision_id: id(), artifact_id: art.id, file_name: nome, sha256: sha(), revision_number: art.revisoes.length + 1,
@@ -236,6 +261,26 @@ export async function demo<T>(cmd: string, a: Record<string, any>): Promise<T> {
       projeto.configuracao = { ...structuredClone(a.configuracao), event_id: id(), autor: a.autor, created_at: new Date().toISOString() };
       return copia();
     case 'exportar_lista_mestra': return undefined as T;
+    case 'criar_pasta':
+      if (projeto.pastas.some((p) => p.toLowerCase() === a.caminho.trim().toLowerCase())) throw new Error(`A pasta "${a.caminho}" já existe.`);
+      projeto.pastas.push(a.caminho.trim()); return copia();
+    case 'renomear_pasta': {
+      const troca = (c: string) => (c === a.de || c.startsWith(a.de + '/') ? a.para + c.slice(a.de.length) : c);
+      projeto.pastas = projeto.pastas.map(troca);
+      projeto.artefatos.forEach((x) => (x.pasta = troca(x.pasta)));
+      return copia();
+    }
+    case 'remover_pasta':
+      if (projeto.artefatos.some((x) => x.pasta === a.caminho || x.pasta.startsWith(a.caminho + '/'))) throw new Error(`A pasta "${a.caminho}" tem documentos. Mova-os antes de remover.`);
+      if (projeto.pastas.some((p) => p.startsWith(a.caminho + '/'))) throw new Error(`A pasta "${a.caminho}" tem subpastas.`);
+      projeto.pastas = projeto.pastas.filter((p) => p !== a.caminho); return copia();
+    case 'mover_artefatos':
+      projeto.artefatos.filter((x) => a.artefatos.includes(x.id)).forEach((x) => (x.pasta = a.para)); return copia();
+    case 'arquivar': {
+      const x = projeto.artefatos.find((y) => y.id === a.artefato)!;
+      if (a.arquivado && x.estado !== 'obsoleto') throw new Error('Só documentos Obsoletos são arquivados.');
+      x.arquivado = a.arquivado; return copia();
+    }
     case 'mudar_estado': mudar(projeto.artefatos.find((x) => x.id === a.artefato)!, a.para, a.autor, a.nota); return copia();
     case 'salvar_melhoria': {
       try {

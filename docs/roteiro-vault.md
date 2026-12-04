@@ -43,13 +43,20 @@ Vocabulário igual ao do Vault:
   documento aparece com **código repetido** para correção.
 - Fica para depois: "letras antes da emissão" (A, B na fase de comentários e 0 na emissão).
 
-## Etapa 3 — Pastas, categorias e regras
+## Etapa 3 — Pastas, categorias e regras ✅ (0.5)
 
-- Pastas lógicas dentro do projeto e categorias (Desenho, Memorial, Laudo, ART…).
-- Cada categoria com seu ciclo de vida e seu esquema de código.
-- Arquivamento dos obsoletos e "onde é usado".
+- Pastas lógicas na árvore à esquerda: criar, renomear (leva subpastas e documentos), remover
+  (só vazia); mover documentos pelo botão ou arrastando para a pasta. O conteúdo não sai de
+  `objects/`: só a organização muda.
+- Categorias (os tipos de documento) com regras próprias: ciclo de vida **Simples** (libera
+  direto), **Com revisão** (passa por Em revisão antes de liberar) ou **Sem ciclo** (só versões);
+  modelo de código e padrão de revisão próprios (vazio = os do projeto).
+- Arquivo: documentos Obsoletos podem ser arquivados — saem da lista do dia a dia e da lista
+  mestra, mas ficam com todo o histórico no nó "Arquivo".
+- Diferença do Vault: sem trava de pasta; mudanças offline concorrentes seguem a ordem de data.
+- "Onde é usado" passou para a etapa 4 (depende das referências entre arquivos).
 
-## Etapa 4 — Referências entre arquivos
+## Etapa 4 — Referências entre arquivos (e "onde é usado")
 
 - Ler referências de DWG (xrefs, imagens), DXF e montagens (STEP/Inventor quando possível).
 - Registrar a montagem junto com as peças ("Pack and Go" ao exportar).

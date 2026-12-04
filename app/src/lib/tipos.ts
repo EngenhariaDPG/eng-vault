@@ -91,10 +91,18 @@ export interface EventoPropriedades extends Propriedades {
   created_at: string;
 }
 
-/** Um tipo de documento (a sigla entra no código). */
+/** Ciclo de vida de uma categoria (`config::CicloCategoria`). */
+export type CicloCategoria = 'simples' | 'com_revisao' | 'sem_ciclo';
+
+/** Uma categoria = tipo de documento (a sigla entra no código). Regras próprias são opcionais. */
 export interface TipoDocumento {
   sigla: string;
   nome: string;
+  ciclo: CicloCategoria;
+  /** `null` = o modelo do projeto */
+  modelo_codigo: string | null;
+  /** `null` = o padrão do projeto */
+  padrao_revisao: 'numeros' | 'letras' | null;
 }
 
 /** O que se edita na tela de configurações (`config::DadosConfiguracao`). */
@@ -137,6 +145,12 @@ export interface Artefato {
   historico_propriedades: EventoPropriedades[];
   /** o mesmo código está em outro documento (gerado offline ao mesmo tempo) */
   codigo_repetido: boolean;
+  /** pasta lógica ("" = raiz do projeto) */
+  pasta: string;
+  /** obsoleto guardado no Arquivo */
+  arquivado: boolean;
+  /** a categoria não tem ciclo de vida (só versões) */
+  sem_ciclo: boolean;
 }
 
 /** Os campos que se preenchem numa melhoria (`ImprovementDraft`). */
@@ -189,6 +203,8 @@ export interface Projeto {
   melhorias: Melhoria[];
   avisos: string[];
   configuracao: Configuracao;
+  /** todas as pastas, em ordem (cada uma com as de cima também presentes) */
+  pastas: string[];
 }
 
 /** Resposta de `salvar_melhoria`. */
@@ -226,4 +242,9 @@ export function propriedadesVazias(): Propriedades {
 /** Nome do tipo pela sigla (ou a própria sigla). */
 export function nomeDoTipo(cfg: Configuracao, sigla: string): string {
   return cfg.tipos.find((t) => t.sigla === sigla)?.nome ?? sigla;
+}
+
+/** `true` se `caminho` é a `pasta` ou está dentro dela. A raiz (`""`) contém tudo. */
+export function dentroDe(caminho: string, pasta: string): boolean {
+  return pasta === '' || caminho === pasta || caminho.startsWith(pasta + '/');
 }

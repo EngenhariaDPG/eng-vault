@@ -11,7 +11,8 @@
 //! ├── lifecycle/       mudanças de estado e revisões formais (ver `ciclo.rs`)
 //! ├── reservations/    reservas para edição, o check-out (ver `reserva.rs`)
 //! ├── properties/      código, título, tipo, cliente, obra… (ver `propriedades.rs`)
-//! └── config/          configuração do projeto: código, tipos, padrão de revisão (ver `config.rs`)
+//! ├── config/          configuração do projeto: código, categorias, revisão (ver `config.rs`)
+//! └── folders/         pastas lógicas e arquivamento (ver `pastas.rs`)
 //! ```
 //!
 //! Tudo é só acrescentado: nenhum arquivo é reescrito depois de criado. Assim a pasta pode ficar
@@ -28,6 +29,7 @@ use crate::{
     ciclo::{self, EventoCiclo},
     config::Configuracao,
     kaizen::{self, Improvement},
+    pastas::EventoPasta,
     propriedades::EventoPropriedades,
     reserva::{self, EventoReserva},
 };
@@ -172,6 +174,8 @@ pub struct LoadedProject {
     pub properties: Vec<EventoPropriedades>,
     /// Eventos de configuração (use [`crate::config::atual`]).
     pub configuration: Vec<Configuracao>,
+    /// Eventos de pastas e arquivamento (use [`crate::pastas::organizacao`]).
+    pub folders: Vec<EventoPasta>,
     /// Avisos de leitura (registro ilegível, cópia de conflito ignorada…). Nada é apagado.
     pub warnings: Vec<String>,
 }
@@ -212,6 +216,7 @@ pub fn initialize_project(root: &Path, name: &str) -> Result<ProjectInfo> {
         "reservations",
         "properties",
         "config",
+        "folders",
     ] {
         fs::create_dir_all(base.join(sub))?;
     }
@@ -299,6 +304,12 @@ pub fn open_project(root: &Path) -> Result<LoadedProject> {
         |e: &Configuracao| (e.schema_version, e.event_id),
         &mut warnings,
     )?;
+    let folders: Vec<EventoPasta> = read_event_dir(
+        &base.join("folders"),
+        "pastas",
+        |e: &EventoPasta| (e.schema_version, e.event_id),
+        &mut warnings,
+    )?;
     Ok(LoadedProject {
         root: root.to_path_buf(),
         info,
@@ -308,6 +319,7 @@ pub fn open_project(root: &Path) -> Result<LoadedProject> {
         reservations,
         properties,
         configuration,
+        folders,
         warnings,
     })
 }

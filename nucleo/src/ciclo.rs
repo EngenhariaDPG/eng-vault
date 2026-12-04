@@ -17,7 +17,10 @@
 //! o artefato está Em trabalho. Duas mudanças concorrentes (dois computadores offline) partindo do
 //! mesmo evento marcam o ciclo como divergente.
 
-use crate::{projeto, reserva};
+use crate::{
+    config::{self, CicloCategoria},
+    projeto, propriedades, reserva,
+};
 use anyhow::{anyhow, Result};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -79,6 +82,22 @@ impl Estado {
             .into_iter()
             .filter(|p| self.pode_ir_para(*p))
             .collect()
+    }
+
+    /// Estados permitidos levando em conta a categoria do documento (etapa 3):
+    /// - [`CicloCategoria::SemCiclo`]: nenhum (o documento não tem ciclo de vida);
+    /// - [`CicloCategoria::ComRevisao`]: não libera direto de Em trabalho (conferência obrigatória);
+    /// - [`CicloCategoria::Simples`]: os de [`Estado::permitidos`].
+    pub fn permitidos_na_categoria(self, categoria: CicloCategoria) -> Vec<Self> {
+        match categoria {
+            CicloCategoria::SemCiclo => Vec::new(),
+            CicloCategoria::ComRevisao => self
+                .permitidos()
+                .into_iter()
+                .filter(|p| !(self == Estado::EmTrabalho && *p == Estado::Liberado))
+                .collect(),
+            CicloCategoria::Simples => self.permitidos(),
+        }
     }
 
     /// `true` se o artefato aceita versão nova neste estado.
@@ -190,6 +209,26 @@ pub fn mudar_estado(
         .latest()
         .ok_or_else(|| anyhow!("O artefato não tem versões."))?;
     let ciclo = ciclo_de(&p.lifecycle, artifact_id);
+    // regras da categoria do documento (etapa 3)
+    let cfg = config::atual(&p.configuration);
+    let tipo = propriedades::atuais(&p.properties, artifact_id).0.tipo;
+    match cfg.ciclo_do_tipo(&tipo) {
+        CicloCategoria::SemCiclo => {
+            return Err(anyhow!(
+                "Documentos da categoria {} não têm ciclo de vida: só versões.",
+                cfg.nome_do_tipo(&tipo)
+            ))
+        }
+        CicloCategoria::ComRevisao
+            if ciclo.estado == Estado::EmTrabalho && para == Estado::Liberado =>
+        {
+            return Err(anyhow!(
+                "Documentos da categoria {} precisam passar por Em revisão antes de liberar.",
+                cfg.nome_do_tipo(&tipo)
+            ))
+        }
+        _ => {}
+    }
     if !ciclo.estado.pode_ir_para(para) {
         return Err(anyhow!(
             "Não é possível passar de {} para {}.",
@@ -204,15 +243,15 @@ pub fn mudar_estado(
             r.created_at.format("%d/%m/%Y %H:%M UTC")
         ));
     }
-    // revisão formal no padrão do projeto: 0, 1, 2… ou A, B, C… (a n-ésima liberação)
-    let padrao = crate::config::atual(&p.configuration).dados.padrao_revisao;
+    // revisão formal no padrão da categoria (ou do projeto): 0, 1, 2… ou A, B, C…
+    let padrao = cfg.padrao_do_tipo(&tipo);
     let revisao_formal = (para == Estado::Liberado).then(|| {
         let liberacoes = ciclo
             .historico
             .iter()
             .filter(|e| e.para == Estado::Liberado)
             .count();
-        crate::config::rotulo_revisao(padrao, liberacoes)
+        config::rotulo_revisao(padrao, liberacoes)
     });
     let anterior = ciclo.historico.last();
     let evento = EventoCiclo {
@@ -304,6 +343,52 @@ mod tests {
         crate::config::salvar(&root, d, "DPG")?;
         let e = mudar_estado(&root, id, Estado::Liberado, "DPG", "Emitido")?;
         assert_eq!(e.revisao_formal.as_deref(), Some("A"));
+        Ok(())
+    }
+
+    #[test]
+    fn regras_da_categoria() -> Result<()> {
+        use crate::propriedades::{salvar, Propriedades};
+        let (_t, root, _arq, id) = projeto()?;
+        let mut d = config::DadosConfiguracao::default();
+        for t in &mut d.tipos {
+            match t.sigla.as_str() {
+                "DES" => {
+                    t.ciclo = CicloCategoria::ComRevisao;
+                    t.padrao_revisao = Some(config::PadraoRevisao::Letras);
+                }
+                "ART" => t.ciclo = CicloCategoria::SemCiclo,
+                _ => {}
+            }
+        }
+        config::salvar(&root, d, "DPG")?;
+        salvar(
+            &root,
+            id,
+            Propriedades {
+                tipo: "DES".into(),
+                ..Default::default()
+            },
+            false,
+            "DPG",
+            "",
+        )?;
+        // com revisão obrigatória: não libera direto
+        assert!(mudar_estado(&root, id, Estado::Liberado, "DPG", "x").is_err());
+        mudar_estado(&root, id, Estado::EmRevisao, "DPG", "Conferência")?;
+        let e = mudar_estado(&root, id, Estado::Liberado, "DPG", "Aprovado")?;
+        assert_eq!(
+            e.revisao_formal.as_deref(),
+            Some("A"),
+            "padrão da categoria"
+        );
+        assert_eq!(
+            Estado::EmTrabalho.permitidos_na_categoria(CicloCategoria::ComRevisao),
+            vec![Estado::EmRevisao, Estado::Obsoleto]
+        );
+        assert!(Estado::EmTrabalho
+            .permitidos_na_categoria(CicloCategoria::SemCiclo)
+            .is_empty());
         Ok(())
     }
 

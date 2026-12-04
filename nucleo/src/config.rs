@@ -1,5 +1,9 @@
-//! Configuração do projeto (etapa 2 do `docs/roteiro-vault.md`): prefixo e modelo do código dos
-//! documentos, tipos de documento, padrão da revisão formal e cliente/obra padrão.
+//! Configuração do projeto (etapas 2 e 3 do `docs/roteiro-vault.md`): prefixo e modelo do código
+//! dos documentos, categorias (tipos de documento), padrão da revisão formal e cliente/obra padrão.
+//!
+//! Cada categoria pode ter regras próprias (etapa 3), como as categorias do Autodesk Vault:
+//! ciclo de vida ([`CicloCategoria`]), modelo de código e padrão de revisão. Sem regra própria,
+//! vale a do projeto.
 //!
 //! Como todo o resto, a configuração é só acrescentada: cada "Salvar" grava um evento em
 //! `ENGVAULT_DATA/config/<event_id>.json` e vale o mais recente. Sem nenhum evento vale
@@ -24,13 +28,52 @@ pub enum PadraoRevisao {
     Letras,
 }
 
-/// Um tipo de documento (ex.: `RIG` — Plano de rigging). A sigla entra no código.
+/// Qual ciclo de vida os documentos de uma categoria seguem (como os "processos de liberação"
+/// do Autodesk Vault).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum CicloCategoria {
+    /// Pode liberar direto de Em trabalho (escritório de uma pessoa).
+    #[default]
+    Simples,
+    /// Precisa passar por Em revisão antes de liberar (conferência obrigatória).
+    ComRevisao,
+    /// Sem ciclo de vida: só versões (fotos, correspondência, registros). Não libera nem fica
+    /// obsoleto; sempre aceita versão nova.
+    SemCiclo,
+}
+
+/// Uma categoria = tipo de documento (ex.: `RIG` — Plano de rigging). A sigla entra no código.
+///
+/// Os campos de regra são opcionais e chegaram na 0.5: projetos antigos leem com o padrão.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TipoDocumento {
     /// Sigla em maiúsculas, 2 a 6 letras/números (entra no código).
     pub sigla: String,
     /// Nome por extenso.
     pub nome: String,
+    /// Ciclo de vida dos documentos desta categoria.
+    #[serde(default)]
+    pub ciclo: CicloCategoria,
+    /// Modelo do código só desta categoria (`None` = o do projeto).
+    #[serde(default)]
+    pub modelo_codigo: Option<String>,
+    /// Padrão de revisão só desta categoria (`None` = o do projeto).
+    #[serde(default)]
+    pub padrao_revisao: Option<PadraoRevisao>,
+}
+
+impl TipoDocumento {
+    /// Categoria com as regras do projeto (sem regra própria).
+    pub fn nova(sigla: &str, nome: &str) -> Self {
+        TipoDocumento {
+            sigla: sigla.into(),
+            nome: nome.into(),
+            ciclo: CicloCategoria::Simples,
+            modelo_codigo: None,
+            padrao_revisao: None,
+        }
+    }
 }
 
 /// O que o usuário edita na tela de configurações.
@@ -78,10 +121,7 @@ impl Configuracao {
     /// A configuração de fábrica: prefixo `DPG`, modelo `{PREFIXO}-{TIPO}-{SEQ}`, revisão 0, 1, 2…
     /// e os tipos de documento mais comuns num escritório de engenharia mecânica.
     pub fn padrao() -> Self {
-        let t = |s: &str, n: &str| TipoDocumento {
-            sigla: s.into(),
-            nome: n.into(),
-        };
+        let t = TipoDocumento::nova;
         Configuracao {
             schema_version: projeto::SCHEMA_VERSION,
             event_id: Uuid::nil(),
@@ -106,6 +146,30 @@ impl Configuracao {
             autor: String::new(),
             created_at: DateTime::<Utc>::UNIX_EPOCH,
         }
+    }
+
+    /// A categoria pela sigla (`None` = sem tipo ou tipo removido).
+    pub fn categoria(&self, sigla: &str) -> Option<&TipoDocumento> {
+        self.dados.tipos.iter().find(|t| t.sigla == sigla)
+    }
+
+    /// Ciclo de vida dos documentos com esta sigla (sem tipo = [`CicloCategoria::Simples`]).
+    pub fn ciclo_do_tipo(&self, sigla: &str) -> CicloCategoria {
+        self.categoria(sigla).map(|t| t.ciclo).unwrap_or_default()
+    }
+
+    /// Modelo do código para esta sigla: o da categoria ou, sem ele, o do projeto.
+    pub fn modelo_do_tipo(&self, sigla: &str) -> &str {
+        self.categoria(sigla)
+            .and_then(|t| t.modelo_codigo.as_deref())
+            .unwrap_or(&self.dados.modelo_codigo)
+    }
+
+    /// Padrão de revisão para esta sigla: o da categoria ou, sem ele, o do projeto.
+    pub fn padrao_do_tipo(&self, sigla: &str) -> PadraoRevisao {
+        self.categoria(sigla)
+            .and_then(|t| t.padrao_revisao)
+            .unwrap_or(self.dados.padrao_revisao)
     }
 
     /// Nome do tipo pela sigla (ou a própria sigla, se o tipo foi removido).
@@ -186,6 +250,20 @@ pub fn validar(mut d: DadosConfiguracao) -> Result<DadosConfiguracao> {
         }
         if !siglas.insert(t.sigla.clone()) {
             return Err(anyhow!("A sigla {} está repetida.", t.sigla));
+        }
+        // modelo próprio vazio = usa o do projeto
+        t.modelo_codigo = t
+            .modelo_codigo
+            .take()
+            .map(|m| m.trim().to_owned())
+            .filter(|m| !m.is_empty());
+        if let Some(m) = &t.modelo_codigo {
+            if m.matches("{SEQ").count() != 1 {
+                return Err(anyhow!(
+                    "O modelo do código da categoria {} precisa do marcador {{SEQ}} (uma vez).",
+                    t.sigla
+                ));
+            }
         }
     }
     d.cliente_padrao = d.cliente_padrao.trim().to_owned();

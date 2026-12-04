@@ -18,11 +18,14 @@
     aberto = $bindable(false),
     artefato = null,
     base = null,
+    pastaInicial = '',
     onregistrado,
   }: {
     aberto?: boolean;
     /** `null` = artefato novo */
     artefato?: Artefato | null;
+    /** pasta onde o artefato novo entra (a escolhida na árvore) */
+    pastaInicial?: string;
     /** versão-base sugerida (`null` = a mais recente; com reserva, a da reserva) */
     base?: string | null;
     onregistrado?: (artefatoId: string) => void;
@@ -35,6 +38,7 @@
   let tipo = $state('');
   let titulo = $state('');
   let gerarCodigo = $state(true);
+  let local = $state('');
   let tentou = $state(false);
   let ocupado = $state(false);
 
@@ -46,6 +50,7 @@
       tipo = '';
       titulo = '';
       gerarCodigo = true;
+      local = pastaInicial;
       tentou = false;
       baseEscolhida = base ?? (artefato ? ultimaRevisao(artefato)?.revision_id : null) ?? null;
     }
@@ -67,7 +72,7 @@
       const raiz = app.projeto.raiz;
       app.projeto = artefato
         ? await api.adicionarRevisao(raiz, artefato.id, baseEscolhida, arquivo, app.autor, nota)
-        : await api.adicionarArtefato(raiz, arquivo, app.autor, nota);
+        : await api.adicionarArtefato(raiz, arquivo, app.autor, nota, local.trim() || null);
       // o artefato registrado: o existente, ou o novo (o que tem o arquivo e só uma versão, sem propriedades)
       const id = artefato?.id ?? app.projeto.artefatos.find((a) => a.nome === nomeArquivo && a.revisoes.length === 1 && !a.historico_propriedades.length)?.id;
       // artefato novo: grava tipo, título, cliente e obra padrão e gera o código
@@ -111,6 +116,10 @@
         </Campo>
         <Campo rotulo="Título">
           <input class="input" bind:value={titulo} placeholder="Ex.: Memorial de patolamento" />
+        </Campo>
+        <Campo rotulo="Pasta" classe="inteiro" dica="Vazio = raiz do projeto. Um caminho novo cria a pasta.">
+          <input class="input" bind:value={local} list="pastas-novo" placeholder="(raiz do projeto)" />
+          <datalist id="pastas-novo">{#each app.projeto?.pastas ?? [] as p}<option value={p}></option>{/each}</datalist>
         </Campo>
         <label class="inteiro flex items-center gap-2 t-texto {tipo ? '' : 'opacity-50'}">
           <input type="checkbox" class="accent-[var(--acento)]" bind:checked={gerarCodigo} disabled={!tipo} /> Gerar o código agora

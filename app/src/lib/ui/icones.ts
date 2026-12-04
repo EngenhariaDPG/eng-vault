@@ -86,5 +86,6 @@ export const ICONES: Record<string, string> = {
   cadeado: 'M6 11h12v10H6zM8.5 11V7.5a3.5 3.5 0 0 1 7 0V11',
   destravar: 'M6 11h12v10H6zM8.5 11V7.5a3.5 3.5 0 0 1 6.8-1.2',
   estado: 'M4 12h4l2-5 4 10 2-5h4',
+  arquivo: 'M3 4h18v4H3zM5 8v12h14V8M10 12h4',
   kaizen: 'M12 3a9 9 0 1 1-8.5 6M3.5 3v6h6M9 12l2 2 4-4',
 };

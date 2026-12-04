@@ -43,6 +43,11 @@ fn main() {
             comandos::salvar_propriedades,
             comandos::salvar_configuracao,
             comandos::exportar_lista_mestra,
+            comandos::criar_pasta,
+            comandos::renomear_pasta,
+            comandos::remover_pasta,
+            comandos::mover_artefatos,
+            comandos::arquivar,
             comandos::salvar_melhoria,
         ])
         .run(tauri::generate_context!())

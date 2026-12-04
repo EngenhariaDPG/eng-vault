@@ -33,8 +33,9 @@ export const api = {
   escolherDestino: (nome: string) => chamar<string | null>('escolher_destino', { nome }),
   criarProjeto: (pasta: string, nome: string) => chamar<Projeto>('criar_projeto', { pasta, nome }),
   abrirProjeto: (pasta: string) => chamar<Projeto>('abrir_projeto', { pasta }),
-  adicionarArtefato: (pasta: string, arquivo: string, autor: string, nota: string) =>
-    chamar<Projeto>('adicionar_artefato', { pasta, arquivo, autor, nota }),
+  /** `local` = pasta lógica onde o documento entra ("" ou `null` = raiz) */
+  adicionarArtefato: (pasta: string, arquivo: string, autor: string, nota: string, local: string | null = null) =>
+    chamar<Projeto>('adicionar_artefato', { pasta, arquivo, autor, nota, local }),
   adicionarRevisao: (pasta: string, artefato: string, base: string | null, arquivo: string, autor: string, nota: string) =>
     chamar<Projeto>('adicionar_revisao', { pasta, artefato, base, arquivo, autor, nota }),
   exportarRevisao: (pasta: string, revisao: string, destino: string) =>
@@ -51,6 +52,13 @@ export const api = {
     chamar<Projeto>('salvar_configuracao', { pasta, configuracao, autor }),
   exportarListaMestra: (pasta: string, formato: 'pdf' | 'xlsx', destino: string, ids: string[] | null, incluirObsoletos: boolean, autor: string) =>
     chamar<void>('exportar_lista_mestra', { pasta, formato, destino, ids, incluirObsoletos, autor }),
+  criarPasta: (pasta: string, caminho: string, autor: string) => chamar<Projeto>('criar_pasta', { pasta, caminho, autor }),
+  renomearPasta: (pasta: string, de: string, para: string, autor: string) => chamar<Projeto>('renomear_pasta', { pasta, de, para, autor }),
+  removerPasta: (pasta: string, caminho: string, autor: string) => chamar<Projeto>('remover_pasta', { pasta, caminho, autor }),
+  moverArtefatos: (pasta: string, artefatos: string[], para: string, autor: string) =>
+    chamar<Projeto>('mover_artefatos', { pasta, artefatos, para, autor }),
+  arquivar: (pasta: string, artefato: string, arquivado: boolean, autor: string) =>
+    chamar<Projeto>('arquivar', { pasta, artefato, arquivado, autor }),
   salvarMelhoria: (pasta: string, melhoria: string | null, rascunho: Rascunho, autor: string, nota: string) =>
     chamar<MelhoriaSalva>('salvar_melhoria', { pasta, melhoria, rascunho, autor, nota }),
 };

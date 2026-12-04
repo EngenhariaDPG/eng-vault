@@ -9,6 +9,7 @@ use engvault_nucleo::{
     ciclo::{self, Estado, EventoCiclo},
     config::{self, Configuracao},
     kaizen::{ImprovementEvent, ImprovementStatus},
+    pastas,
     projeto::{self, LoadedProject, RevisionEvent},
     propriedades::{self, EventoPropriedades, Propriedades},
     reserva::{self, EventoReserva},
@@ -33,8 +34,10 @@ pub struct ProjetoTela {
     pub melhorias: Vec<MelhoriaTela>,
     /// Avisos de leitura (registros ilegíveis, cópias de conflito do Drive).
     pub avisos: Vec<String>,
-    /// Configuração em vigor (código, tipos, padrão de revisão).
+    /// Configuração em vigor (código, categorias, padrão de revisão).
     pub configuracao: Configuracao,
+    /// Todas as pastas (em ordem; cada uma com as de cima também presentes).
+    pub pastas: Vec<String>,
 }
 
 /// Um artefato e as revisões dele.
@@ -70,6 +73,12 @@ pub struct ArtefatoTela {
     pub historico_propriedades: Vec<EventoPropriedades>,
     /// O código deste documento também está em outro (gerado offline ao mesmo tempo).
     pub codigo_repetido: bool,
+    /// Pasta do documento (`""` = raiz do projeto).
+    pub pasta: String,
+    /// Arquivado (obsoleto guardado fora da lista do dia a dia).
+    pub arquivado: bool,
+    /// A categoria do documento não tem ciclo de vida (só versões).
+    pub sem_ciclo: bool,
 }
 
 /// Uma revisão, com a informação de disponibilidade local.
@@ -99,6 +108,8 @@ impl ProjetoTela {
     /// Converte o projeto carregado, conferindo no disco a presença de cada conteúdo.
     pub fn de(p: LoadedProject) -> Self {
         let repetidos = propriedades::codigos_repetidos(&p);
+        let cfg = config::atual(&p.configuration);
+        let org = pastas::organizacao(&p.folders);
         let artefatos = p
             .artifacts
             .iter()
@@ -110,7 +121,13 @@ impl ProjetoTela {
                     nome: a.file_name.clone(),
                     divergente: a.has_branch(),
                     estado: c.estado,
-                    estados_permitidos: c.estado.permitidos(),
+                    // as regras da categoria valem aqui também (a tela só oferece o permitido)
+                    estados_permitidos: c
+                        .estado
+                        .permitidos_na_categoria(cfg.ciclo_do_tipo(&props.tipo)),
+                    sem_ciclo: cfg.ciclo_do_tipo(&props.tipo) == config::CicloCategoria::SemCiclo,
+                    pasta: org.pasta_de(a.id).to_owned(),
+                    arquivado: org.arquivados.contains(&a.id),
                     revisao_formal: c.revisao_formal,
                     versao_liberada: c.versao_liberada,
                     ciclo_divergente: c.divergente,
@@ -157,7 +174,8 @@ impl ProjetoTela {
             artefatos,
             melhorias,
             avisos: p.warnings.clone(),
-            configuracao: config::atual(&p.configuration),
+            configuracao: cfg,
+            pastas: org.pastas.into_iter().collect(),
         }
     }
 }
