@@ -9,7 +9,9 @@
 //! ├── events/<id>.json um evento por revisão (imutável, nunca editado)
 //! ├── improvements/    eventos do Kaizen (ver `kaizen.rs`)
 //! ├── lifecycle/       mudanças de estado e revisões formais (ver `ciclo.rs`)
-//! └── reservations/    reservas para edição, o check-out (ver `reserva.rs`)
+//! ├── reservations/    reservas para edição, o check-out (ver `reserva.rs`)
+//! ├── properties/      código, título, tipo, cliente, obra… (ver `propriedades.rs`)
+//! └── config/          configuração do projeto: código, tipos, padrão de revisão (ver `config.rs`)
 //! ```
 //!
 //! Tudo é só acrescentado: nenhum arquivo é reescrito depois de criado. Assim a pasta pode ficar
@@ -24,7 +26,9 @@
 
 use crate::{
     ciclo::{self, EventoCiclo},
+    config::Configuracao,
     kaizen::{self, Improvement},
+    propriedades::EventoPropriedades,
     reserva::{self, EventoReserva},
 };
 use anyhow::{anyhow, Context, Result};
@@ -164,6 +168,10 @@ pub struct LoadedProject {
     pub lifecycle: Vec<EventoCiclo>,
     /// Todos os eventos de reserva (use [`reserva::ativas`] para um artefato).
     pub reservations: Vec<EventoReserva>,
+    /// Todos os eventos de propriedades (use [`crate::propriedades::atuais`]).
+    pub properties: Vec<EventoPropriedades>,
+    /// Eventos de configuração (use [`crate::config::atual`]).
+    pub configuration: Vec<Configuracao>,
     /// Avisos de leitura (registro ilegível, cópia de conflito ignorada…). Nada é apagado.
     pub warnings: Vec<String>,
 }
@@ -202,6 +210,8 @@ pub fn initialize_project(root: &Path, name: &str) -> Result<ProjectInfo> {
         "improvements",
         "lifecycle",
         "reservations",
+        "properties",
+        "config",
     ] {
         fs::create_dir_all(base.join(sub))?;
     }
@@ -277,6 +287,18 @@ pub fn open_project(root: &Path) -> Result<LoadedProject> {
         |e: &EventoReserva| (e.schema_version, e.event_id),
         &mut warnings,
     )?;
+    let properties: Vec<EventoPropriedades> = read_event_dir(
+        &base.join("properties"),
+        "propriedades",
+        |e: &EventoPropriedades| (e.schema_version, e.event_id),
+        &mut warnings,
+    )?;
+    let configuration: Vec<Configuracao> = read_event_dir(
+        &base.join("config"),
+        "configuração",
+        |e: &Configuracao| (e.schema_version, e.event_id),
+        &mut warnings,
+    )?;
     Ok(LoadedProject {
         root: root.to_path_buf(),
         info,
@@ -284,6 +306,8 @@ pub fn open_project(root: &Path) -> Result<LoadedProject> {
         improvements,
         lifecycle,
         reservations,
+        properties,
+        configuration,
         warnings,
     })
 }

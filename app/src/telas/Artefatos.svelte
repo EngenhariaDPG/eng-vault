@@ -3,7 +3,8 @@
   // vocabulário do Autodesk Vault:
   // - versão (v1, v2…) = cada arquivo registrado; revisão (Rev. 0, Rev. 1…) = emissão formal;
   // - reservar (check-out) / registrar alteração (check-in);
-  // - estados: Em trabalho, Em revisão, Liberado, Obsoleto.
+  // - estados: Em trabalho, Em revisão, Liberado, Obsoleto;
+  // - propriedades com código automático, busca avançada e lista mestra (etapa 2).
   // A faixa de ferramentas segue a dos programas da suíte Eng.
   import { onMount } from 'svelte';
   import { api } from '$lib/api';
@@ -11,7 +12,7 @@
   import { contar, data, dataHora, hashCurto } from '$lib/formato';
   import { ESTADOS, rotuloRevisao } from '$lib/situacao';
   import { toast } from '$lib/toast.svelte';
-  import { ultimaRevisao, type Artefato, type EstadoCiclo, type EventoReserva, type Revisao } from '$lib/tipos';
+  import { nomeDoTipo, ultimaRevisao, type Artefato, type EstadoCiclo, type EventoReserva, type Revisao } from '$lib/tipos';
   import Icone from '$lib/ui/Icone.svelte';
   import Badge from '$lib/ui/Badge.svelte';
   import Abas from '$lib/ui/Abas.svelte';
@@ -19,10 +20,14 @@
   import ModalAlteracao from './ModalAlteracao.svelte';
   import ModalEstado from './ModalEstado.svelte';
   import ModalReserva from './ModalReserva.svelte';
+  import ModalListaMestra from './ModalListaMestra.svelte';
+  import AbaPropriedades from './AbaPropriedades.svelte';
+  import BuscaAvancada, { filtroVazio, passa, filtrosLigados, type Filtro } from './BuscaAvancada.svelte';
 
   let selecionado = $state<string | null>(app.projeto?.artefatos[0]?.id ?? null);
-  let busca = $state('');
-  let aba = $state('versoes');
+  let filtro = $state<Filtro>(filtroVazio());
+  let aba = $state('propriedades');
+  let modalLista = $state(false);
 
   // modais
   let modalAlteracao = $state(false);
@@ -35,7 +40,18 @@
   let reservaAlvo = $state<EventoReserva | null>(null);
 
   const projeto = $derived(app.projeto!);
-  const lista = $derived(projeto.artefatos.filter((a) => a.nome.toLowerCase().includes(busca.trim().toLowerCase())));
+  /** documentos em ordem de código (os sem código no fim, por nome), filtrados pela busca */
+  const lista = $derived(
+    projeto.artefatos
+      .filter((a) => passa(a, filtro, app.autor))
+      .sort((a, b) => {
+        const ca = a.propriedades.codigo, cb = b.propriedades.codigo;
+        if (!!ca !== !!cb) return ca ? -1 : 1;
+        return (ca ?? '').localeCompare(cb ?? '') || a.nome.localeCompare(b.nome);
+      }),
+  );
+  /** ids do resultado da busca para a lista mestra (`null` = busca vazia) */
+  const idsDaBusca = $derived(filtro.texto.trim() || filtrosLigados(filtro) ? lista.map((a) => a.id) : null);
   const artefato = $derived(projeto.artefatos.find((a) => a.id === selecionado) ?? null);
   const totalVersoes = $derived(projeto.artefatos.reduce((n, a) => n + a.revisoes.length, 0));
 
@@ -168,6 +184,12 @@
     </div>
     <div class="faixa-grupo">
       <div class="faixa-botoes">
+        <button class="faixa-botao" disabled={!projeto.artefatos.length} onclick={() => (modalLista = true)} title="Lista mestra em PDF ou planilha"><Icone nome="lista" tamanho={20} />Lista mestra</button>
+      </div>
+      <div class="faixa-nome">Relatórios</div>
+    </div>
+    <div class="faixa-grupo">
+      <div class="faixa-botoes">
         <button class="faixa-botao" onclick={() => recarregar()} title="Atualizar do disco (F5)"><Icone nome="recarregar" tamanho={20} />Atualizar</button>
       </div>
       <div class="faixa-nome">Projeto</div>
@@ -179,32 +201,40 @@
     <section class="card flex min-h-0 flex-col">
       <div class="card-titulo">
         Artefatos
-        <label class="flex h-7 w-56 items-center gap-2 rounded-[2px] border border-borda bg-superficie px-2 font-normal t-legenda text-texto-3">
-          <Icone nome="busca" tamanho={13} />
-          <input class="w-full bg-transparent text-texto outline-none placeholder:text-texto-3" placeholder="Filtrar por nome" bind:value={busca} />
-        </label>
+        <span class="font-normal t-legenda text-texto-3">{lista.length === projeto.artefatos.length ? contar(lista.length, 'documento', 'documentos') : `${lista.length} de ${projeto.artefatos.length}`}</span>
       </div>
+      <BuscaAvancada bind:filtro />
       <div class="min-h-0 flex-1 overflow-y-auto">
         {#if projeto.artefatos.length === 0}
           <Vazio titulo="Nenhum arquivo registrado ainda" texto="Adicione o primeiro arquivo do projeto: ele vira a versão 1, Em trabalho.">
             {#snippet acao()}<button class="btn btn-primario" onclick={novoArtefato}><Icone nome="mais" tamanho={14} /> Adicionar artefato</button>{/snippet}
           </Vazio>
         {:else}
-          <table class="tabela table-fixed">
-            <thead><tr><th>Arquivo</th><th class="num w-20">Versão</th><th class="w-20">Revisão</th><th class="w-32">Estado</th><th class="w-32">Reserva</th><th class="w-36">Alterado em</th></tr></thead>
+          {#if lista.length === 0}
+            <Vazio titulo="Nada encontrado" texto="Nenhum documento passa nesta busca. Limpe os filtros para ver todos." />
+          {/if}
+          <table class="tabela table-fixed" class:hidden={lista.length === 0}>
+            <thead><tr><th class="w-32">Código</th><th>Título / arquivo</th><th class="w-16">Tipo</th><th class="num w-14">Ver.</th><th class="w-20">Rev.</th><th class="w-28">Estado</th><th class="w-24">Reserva</th></tr></thead>
             <tbody>
               {#each lista as a (a.id)}
                 {@const ultima = ultimaRevisao(a)}
                 <tr class="clicavel {selecionado === a.id ? 'selecionada' : ''}" onclick={() => (selecionado = a.id)}>
+                  <td class="max-w-0 font-mono t-legenda">
+                    {#if a.propriedades.codigo}
+                      <span class="truncate font-semibold {a.codigo_repetido ? 'text-perigo' : ''}" title={a.codigo_repetido ? 'Código repetido em outro documento' : a.propriedades.codigo}>{a.propriedades.codigo}</span>
+                    {:else}<span class="text-texto-3">—</span>{/if}
+                  </td>
                   <td class="max-w-0">
                     <span class="flex min-w-0 items-center gap-1.5">
-                      <span class="truncate font-medium" title={a.nome}>{a.nome}</span>
+                      <span class="truncate font-medium" title={a.propriedades.titulo || a.nome}>{a.propriedades.titulo || a.nome}</span>
                       {#if a.divergente || a.ciclo_divergente}<span class="shrink-0 text-alerta" title="Versões ou estados paralelos"><Icone nome="ramo" tamanho={13} /></span>{/if}
                       {#if a.revisoes.some((r) => !r.disponivel)}<span class="shrink-0 text-alerta" title="Conteúdo ainda não sincronizado pelo Drive"><Icone nome="nuvem" tamanho={13} /></span>{/if}
                     </span>
+                    {#if a.propriedades.titulo}<span class="block truncate t-legenda text-texto-3" title={ultima ? `${a.nome} · alterado em ${dataHora(ultima.created_at)}` : a.nome}>{a.nome}</span>{/if}
                   </td>
+                  <td class="font-mono t-legenda text-texto-2" title={a.propriedades.tipo ? nomeDoTipo(projeto.configuracao, a.propriedades.tipo) : ''}>{a.propriedades.tipo || ''}</td>
                   <td class="num font-mono">v{ultima?.revision_number}</td>
-                  <td class="font-mono t-legenda {a.revisao_formal === null ? 'text-texto-3' : ''}">{rotuloRevisao(a.revisao_formal)}</td>
+                  <td class="font-mono t-legenda whitespace-nowrap {a.revisao_formal === null ? 'text-texto-3' : ''}">{rotuloRevisao(a.revisao_formal)}</td>
                   <td><Badge texto={ESTADOS[a.estado].rotulo} cor={ESTADOS[a.estado].cor} /></td>
                   <td class="max-w-0">
                     {#if a.reservas.length > 1}
@@ -215,7 +245,6 @@
                       </span>
                     {/if}
                   </td>
-                  <td class="whitespace-nowrap t-legenda text-texto-2">{ultima ? dataHora(ultima.created_at) : ''}</td>
                 </tr>
               {/each}
             </tbody>
@@ -227,7 +256,9 @@
     <!-- detalhe do artefato escolhido -->
     <section class="card flex min-h-0 flex-col">
       <div class="card-titulo">
-        <span class="flex min-w-0 items-center gap-2"><Icone nome="documento" tamanho={15} /><span class="truncate">{artefato ? artefato.nome : 'Detalhe do artefato'}</span></span>
+        <span class="flex min-w-0 items-center gap-2"><Icone nome="documento" tamanho={15} />
+          {#if artefato?.propriedades.codigo}<span class="shrink-0 font-mono text-acento">{artefato.propriedades.codigo}</span>{/if}
+          <span class="truncate" title={artefato?.nome}>{artefato ? artefato.propriedades.titulo || artefato.nome : 'Detalhe do documento'}</span></span>
         {#if artefato}
           <span class="flex shrink-0 items-center gap-1.5 font-normal">
             {#if artefato.revisao_formal !== null}<span class="font-mono t-legenda text-texto-2">{rotuloRevisao(artefato.revisao_formal)}</span>{/if}
@@ -274,10 +305,15 @@
           {/if}
         </div>
 
-        <div class="px-2"><Abas abas={[{ id: 'versoes', rotulo: 'Versões', contagem: artefato.revisoes.length }, { id: 'atividade', rotulo: 'Atividade', contagem: atividade.length }]} bind:atual={aba} /></div>
+        <div class="px-2"><Abas abas={[{ id: 'propriedades', rotulo: 'Propriedades' }, { id: 'versoes', rotulo: 'Versões', contagem: artefato.revisoes.length }, { id: 'atividade', rotulo: 'Atividade', contagem: atividade.length }]} bind:atual={aba} /></div>
 
         <div class="min-h-0 flex-1 overflow-y-auto p-3">
-          {#if aba === 'versoes'}
+          {#if aba === 'propriedades'}
+            <!-- recria a aba quando muda o documento ou chega uma alteração das propriedades -->
+            {#key `${artefato.id}-${artefato.historico_propriedades.length}-${artefato.estado}`}
+              <AbaPropriedades {artefato} />
+            {/key}
+          {:else if aba === 'versoes'}
             <ol class="relative flex flex-col gap-2 border-l border-borda-forte pl-4">
               {#each [...artefato.revisoes].reverse() as r, i (r.revision_id)}
                 {@const nBase = numeroDaBase(artefato, r)}
@@ -335,3 +371,4 @@
 <ModalAlteracao bind:aberto={modalAlteracao} artefato={alteracaoArtefato} base={alteracaoBase} onregistrado={(id) => (selecionado = id)} />
 <ModalEstado bind:aberto={modalEstado} {artefato} sugerido={estadoSugerido} />
 <ModalReserva bind:aberto={modalReserva} {artefato} modo={reservaModo} reserva={reservaAlvo} />
+<ModalListaMestra bind:aberto={modalLista} {idsDaBusca} />

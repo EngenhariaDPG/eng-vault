@@ -13,11 +13,13 @@
   import Inicio from './telas/Inicio.svelte';
   import Artefatos from './telas/Artefatos.svelte';
   import Kaizen from './telas/Kaizen.svelte';
+  import Configuracoes from './telas/Configuracoes.svelte';
 
   /** As telas do menu (a ordem é a das teclas Alt+1, Alt+2). */
   const TELAS = [
     { caminho: '/artefatos', rotulo: 'Artefatos', tecla: '1' },
     { caminho: '/kaizen', rotulo: 'Kaizen / PDCA', tecla: '2' },
+    { caminho: '/configuracoes', rotulo: 'Configurações', tecla: '3' },
   ];
 
   let caminho = $state(lerCaminho());
@@ -144,6 +146,8 @@
       <Inicio />
     {:else if caminho === '/kaizen'}
       <Kaizen />
+    {:else if caminho === '/configuracoes'}
+      <Configuracoes />
     {:else}
       <Artefatos />
     {/if}
@@ -157,7 +161,7 @@
         <span><span class="text-ok">●</span> Tudo certo</span>
       {/if}
       {#if minhasReservas}<span class="text-acento">{contar(minhasReservas, 'arquivo reservado por você', 'arquivos reservados por você')}</span>{/if}
-      <span class="hidden md:inline"><span class="kbd">N</span> novo · <span class="kbd">Alt 1–2</span> telas · <span class="kbd">F5</span> atualizar do disco</span>
+      <span class="hidden md:inline"><span class="kbd">N</span> novo · <span class="kbd">Alt 1–3</span> telas · <span class="kbd">F5</span> atualizar do disco</span>
     {/if}
     <span class="ml-auto">EngVault {app.versao}</span>
   </footer>

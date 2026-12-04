@@ -3,11 +3,13 @@
   // de um existente. Responsável e justificativa são obrigatórios (o núcleo também confere). Na
   // versão nova o usuário diz de qual versão partiu — fica gravado e permite ver divergências.
   // Se o usuário tinha reservado o arquivo, o núcleo devolve a reserva ao gravar.
+  // No artefato novo pede também tipo e título e já gera o código (etapa 2), com cliente e obra
+  // padrão do projeto — o resto das propriedades se completa depois, na aba Propriedades.
   import { api } from '$lib/api';
   import { app, definirAutor } from '$lib/estado.svelte';
   import { dataHora } from '$lib/formato';
   import { toast } from '$lib/toast.svelte';
-  import { ultimaRevisao, type Artefato } from '$lib/tipos';
+  import { propriedadesVazias, ultimaRevisao, type Artefato } from '$lib/tipos';
   import Modal from '$lib/ui/Modal.svelte';
   import Campo from '$lib/ui/Campo.svelte';
   import Icone from '$lib/ui/Icone.svelte';
@@ -29,6 +31,10 @@
   let arquivo = $state('');
   let baseEscolhida = $state<string | null>(null);
   let nota = $state('');
+  // só no artefato novo
+  let tipo = $state('');
+  let titulo = $state('');
+  let gerarCodigo = $state(true);
   let tentou = $state(false);
   let ocupado = $state(false);
 
@@ -37,6 +43,9 @@
     if (aberto) {
       arquivo = '';
       nota = '';
+      tipo = '';
+      titulo = '';
+      gerarCodigo = true;
       tentou = false;
       baseEscolhida = base ?? (artefato ? ultimaRevisao(artefato)?.revision_id : null) ?? null;
     }
@@ -59,8 +68,18 @@
       app.projeto = artefato
         ? await api.adicionarRevisao(raiz, artefato.id, baseEscolhida, arquivo, app.autor, nota)
         : await api.adicionarArtefato(raiz, arquivo, app.autor, nota);
-      // o artefato registrado: o existente, ou o novo (o que tem o arquivo e só uma revisão)
-      const id = artefato?.id ?? app.projeto.artefatos.find((a) => a.nome === nomeArquivo && a.revisoes.length === 1)?.id;
+      // o artefato registrado: o existente, ou o novo (o que tem o arquivo e só uma versão, sem propriedades)
+      const id = artefato?.id ?? app.projeto.artefatos.find((a) => a.nome === nomeArquivo && a.revisoes.length === 1 && !a.historico_propriedades.length)?.id;
+      // artefato novo: grava tipo, título, cliente e obra padrão e gera o código
+      if (!artefato && id && (tipo || titulo.trim())) {
+        const cfg = app.projeto.configuracao;
+        const props = { ...propriedadesVazias(), tipo, titulo: titulo.trim(), cliente: cfg.cliente_padrao, obra: cfg.obra_padrao };
+        try {
+          app.projeto = await api.salvarPropriedades(raiz, id, props, gerarCodigo && !!tipo, app.autor, '');
+        } catch (e) {
+          toast.erro(`Arquivo registrado, mas as propriedades não: ${(e as Error).message}`);
+        }
+      }
       toast.ok(artefato ? `Versão nova de "${artefato.nome}" registrada.` : `"${nomeArquivo}" registrado como versão 1.`);
       aberto = false;
       if (id) onregistrado?.(id);
@@ -81,6 +100,23 @@
         <button class="btn shrink-0" onclick={escolher}><Icone nome="pasta" tamanho={14} /> Escolher…</button>
       </div>
     </Campo>
+
+    {#if !artefato}
+      <div class="grade-form">
+        <Campo rotulo="Tipo de documento">
+          <select class="input" bind:value={tipo}>
+            <option value="">— definir depois —</option>
+            {#each app.projeto?.configuracao.tipos ?? [] as t (t.sigla)}<option value={t.sigla}>{t.sigla} — {t.nome}</option>{/each}
+          </select>
+        </Campo>
+        <Campo rotulo="Título">
+          <input class="input" bind:value={titulo} placeholder="Ex.: Memorial de patolamento" />
+        </Campo>
+        <label class="inteiro flex items-center gap-2 t-texto {tipo ? '' : 'opacity-50'}">
+          <input type="checkbox" class="accent-[var(--acento)]" bind:checked={gerarCodigo} disabled={!tipo} /> Gerar o código agora
+        </label>
+      </div>
+    {/if}
 
     {#if artefato}
       <Campo rotulo="Versão-base" dica="A versão que você abriu para editar. Partir de uma versão antiga cria um caminho paralelo, que fica marcado.">

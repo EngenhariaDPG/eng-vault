@@ -28,13 +28,20 @@ Vocabulário igual ao do Vault:
 - Liberar dá a revisão formal (Rev. 0, Rev. 1…) à versão atual.
 - Arquivo reservado não muda de estado (devolva a reserva antes), como no Vault.
 
-## Etapa 2 — Propriedades, codificação e lista mestra
+## Etapa 2 — Propriedades, codificação e lista mestra ✅ (0.4)
 
-- Código do documento automático (ex.: `DPG-RIG-0012`) com esquema configurável por projeto.
-- Propriedades: título, disciplina/tipo, cliente, obra, ART; propriedades livres.
-- Busca avançada e buscas salvas.
-- Lista mestra de documentos (PDF/planilha), com revisão e estado de cada um.
-- Escolha do padrão de revisão do projeto (0, 1, 2… ou A, B, C… ou letras antes da emissão).
+- Código do documento automático (ex.: `DPG-RIG-0012`), gerado uma vez e fixo. Modelo configurável
+  por projeto com `{PREFIXO}`, `{TIPO}`, `{ANO}`, `{SEQ}`/`{SEQ:n}`; sequência por tipo (e ano).
+- Propriedades: título, tipo, disciplina, cliente, obra, ART e propriedades livres. Travadas fora
+  de Em trabalho, exceto no primeiro preenchimento (para cadastrar documentos antigos).
+- Tipos de documento editáveis; tipo em uso não pode ser removido.
+- Padrão da revisão formal por projeto: 0, 1, 2… ou A, B, C… (o histórico não é reescrito).
+- Busca avançada (texto sem acento, tipo, estado, cliente, obra, reservados por mim, obsoletos) e
+  buscas salvas neste computador.
+- Lista mestra em PDF (A4 deitado, gerador do Eng ERP) e planilha `.xlsx` com filtros.
+- Diferença do Vault: códigos gerados ao mesmo tempo em computadores offline podem repetir; o
+  documento aparece com **código repetido** para correção.
+- Fica para depois: "letras antes da emissão" (A, B na fase de comentários e 0 na emissão).
 
 ## Etapa 3 — Pastas, categorias e regras
 

@@ -66,6 +66,55 @@ export interface EventoReserva {
   created_at: string;
 }
 
+/** Propriedades de um documento (`propriedades::Propriedades`). */
+export interface Propriedades {
+  /** gerado uma vez e fixo; `null` até ser gerado */
+  codigo: string | null;
+  titulo: string;
+  /** sigla do tipo; vazio = sem tipo */
+  tipo: string;
+  disciplina: string;
+  cliente: string;
+  obra: string;
+  art: string;
+  /** propriedades livres (nome → valor) */
+  extras: Record<string, string>;
+}
+
+/** Um evento de propriedades (o conjunto inteiro no momento). */
+export interface EventoPropriedades extends Propriedades {
+  event_id: string;
+  artifact_id: string;
+  sequence: number;
+  autor: string;
+  nota: string;
+  created_at: string;
+}
+
+/** Um tipo de documento (a sigla entra no código). */
+export interface TipoDocumento {
+  sigla: string;
+  nome: string;
+}
+
+/** O que se edita na tela de configurações (`config::DadosConfiguracao`). */
+export interface DadosConfiguracao {
+  prefixo: string;
+  /** marcadores: {PREFIXO} {TIPO} {ANO} {SEQ} ou {SEQ:n} */
+  modelo_codigo: string;
+  tipos: TipoDocumento[];
+  padrao_revisao: 'numeros' | 'letras';
+  cliente_padrao: string;
+  obra_padrao: string;
+}
+
+/** A configuração em vigor (evento; `event_id` nulo = a de fábrica). */
+export interface Configuracao extends DadosConfiguracao {
+  event_id: string;
+  autor: string;
+  created_at: string;
+}
+
 /** Um arquivo controlado. */
 export interface Artefato {
   id: string;
@@ -83,6 +132,11 @@ export interface Artefato {
   /** reservas ativas: mais de uma = conflito */
   reservas: EventoReserva[];
   historico_reservas: EventoReserva[];
+  propriedades: Propriedades;
+  /** vazio = propriedades nunca preenchidas (o primeiro preenchimento vale em qualquer estado) */
+  historico_propriedades: EventoPropriedades[];
+  /** o mesmo código está em outro documento (gerado offline ao mesmo tempo) */
+  codigo_repetido: boolean;
 }
 
 /** Os campos que se preenchem numa melhoria (`ImprovementDraft`). */
@@ -134,6 +188,7 @@ export interface Projeto {
   artefatos: Artefato[];
   melhorias: Melhoria[];
   avisos: string[];
+  configuracao: Configuracao;
 }
 
 /** Resposta de `salvar_melhoria`. */
@@ -161,4 +216,14 @@ export function atual(m: Melhoria): EventoMelhoria {
 /** A revisão mais recente de um artefato (`undefined` se não tiver). */
 export function ultimaRevisao(a: Artefato): Revisao | undefined {
   return a.revisoes[a.revisoes.length - 1];
+}
+
+/** Propriedades vazias (documento novo). */
+export function propriedadesVazias(): Propriedades {
+  return { codigo: null, titulo: '', tipo: '', disciplina: '', cliente: '', obra: '', art: '', extras: {} };
+}
+
+/** Nome do tipo pela sigla (ou a própria sigla). */
+export function nomeDoTipo(cfg: Configuracao, sigla: string): string {
+  return cfg.tipos.find((t) => t.sigla === sigla)?.nome ?? sigla;
 }

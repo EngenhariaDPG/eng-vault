@@ -3,7 +3,7 @@
 // ajustar as telas. Não entra na versão compilada (o `api.ts` só importa este arquivo em DEV).
 // As regras de verdade (transições, campos obrigatórios) estão no núcleo em Rust; aqui só o
 // mínimo para as telas responderem.
-import type { Artefato, EstadoCiclo, Etapa, EventoMelhoria, Melhoria, Projeto, Rascunho, Recente, Revisao } from './tipos';
+import type { Artefato, Configuracao, EstadoCiclo, Etapa, EventoMelhoria, Melhoria, Projeto, Propriedades, Rascunho, Recente, Revisao } from './tipos';
 
 const RAIZ = 'G:\\Meu Drive\\DPG\\Projetos\\Unique Sabiá — Rigging';
 let seq = 1000;
@@ -26,7 +26,40 @@ function artefato(nome: string, revs: [string, string, number][], divergir = fal
   return {
     id: aid, nome, divergente: divergir, revisoes, estado: 'em_trabalho', estados_permitidos: PERMITIDOS.em_trabalho,
     revisao_formal: null, versao_liberada: null, ciclo_divergente: false, ciclo: [], reservas: [], historico_reservas: [],
+    propriedades: { codigo: null, titulo: '', tipo: '', disciplina: '', cliente: '', obra: '', art: '', extras: {} },
+    historico_propriedades: [], codigo_repetido: false,
   };
+}
+
+/** Configuração de fábrica (a mesma de `nucleo/src/config.rs`). */
+const CONFIG: Configuracao = {
+  event_id: '00000000-0000-0000-0000-000000000000', autor: '', created_at: '1970-01-01T00:00:00Z',
+  prefixo: 'DPG', modelo_codigo: '{PREFIXO}-{TIPO}-{SEQ}', padrao_revisao: 'numeros', cliente_padrao: 'INC Empreendimentos', obra_padrao: 'Unique Sabiá',
+  tipos: [
+    { sigla: 'DES', nome: 'Desenho' }, { sigla: 'MEM', nome: 'Memorial de cálculo' }, { sigla: 'RIG', nome: 'Plano de rigging' },
+    { sigla: 'LAU', nome: 'Laudo técnico' }, { sigla: 'REL', nome: 'Relatório' }, { sigla: 'ESP', nome: 'Especificação técnica' },
+    { sigla: 'ART', nome: 'ART' }, { sigla: 'PMOC', nome: 'PMOC' }, { sigla: 'OUT', nome: 'Outros' },
+  ],
+};
+
+/** Próximo código (só o modelo de fábrica, {PREFIXO}-{TIPO}-{SEQ}). */
+function proximoCodigo(p: Projeto, tipo: string): string {
+  const ini = `${p.configuracao.prefixo}-${tipo}-`;
+  const maior = Math.max(0, ...p.artefatos.map((a) => a.propriedades.codigo ?? '').filter((c) => c.startsWith(ini)).map((c) => Number(c.slice(ini.length)) || 0));
+  return ini + String(maior + 1).padStart(4, '0');
+}
+
+/** Grava propriedades no projeto de exemplo, com as travas do núcleo. */
+function salvarProps(p: Projeto, a: Artefato, novas: Propriedades, gerar: boolean, autor: string, nota = '', d = 0) {
+  if (a.estado !== 'em_trabalho' && a.historico_propriedades.length) throw new Error(`O documento está travado: volte para Em trabalho para alterar as propriedades.`);
+  if (a.propriedades.codigo && a.propriedades.tipo && novas.tipo !== a.propriedades.tipo) throw new Error('O tipo não muda depois de gerado o código.');
+  const props: Propriedades = { ...structuredClone(novas), codigo: a.propriedades.codigo };
+  if (!props.codigo && gerar) {
+    if (!props.tipo) throw new Error('Escolha o tipo do documento antes de gerar o código.');
+    props.codigo = proximoCodigo(p, props.tipo);
+  }
+  a.propriedades = props;
+  a.historico_propriedades.push({ ...structuredClone(props), event_id: id(), artifact_id: a.id, sequence: a.historico_propriedades.length + 1, autor, nota, created_at: dias(d) });
 }
 
 /** Transições do ciclo de vida (as mesmas de `nucleo/src/ciclo.rs`). */
@@ -43,7 +76,8 @@ function mudar(a: Artefato, para: EstadoCiclo, autor: string, nota: string, d = 
   if (!PERMITIDOS[a.estado].includes(para)) throw new Error('Transição não permitida.');
   if (a.reservas.length) throw new Error(`O arquivo está reservado por ${a.reservas[0].autor}. Devolva a reserva antes de mudar o estado.`);
   const ant = a.ciclo[a.ciclo.length - 1];
-  const rev = para === 'liberado' ? String(a.ciclo.filter((e) => e.para === 'liberado').length) : null;
+  const n = a.ciclo.filter((e) => e.para === 'liberado').length;
+  const rev = para !== 'liberado' ? null : projeto?.configuracao?.padrao_revisao === 'letras' ? String.fromCharCode(65 + n) : String(n);
   const v = a.revisoes[a.revisoes.length - 1];
   a.ciclo.push({ event_id: id(), artifact_id: a.id, sequence: a.ciclo.length + 1, parent_event_id: ant?.event_id ?? null,
     de: a.estado, para, revision_id: v.revision_id, revisao_formal: rev, autor, nota, created_at: dias(d) });
@@ -109,6 +143,7 @@ const projeto: Projeto = {
     artefato('ART_Rigging.pdf', [['DPG', 'ART registrada', 15]]),
   ],
   melhorias: [],
+  configuracao: CONFIG,
 };
 // cenário: plano liberado duas vezes, memorial em revisão, layout reservado por outra pessoa, ART liberada
 {
@@ -119,6 +154,13 @@ const projeto: Projeto = {
   mudar(memorial, 'em_revisao', 'DPG', 'Conferência da segunda verificação', 1);
   reservarDemo(layout, 'BV', 'NOTEBOOK-OBRA', 0.2);
   mudar(art, 'liberado', 'DPG', 'ART registrada no CREA-MG', 15);
+  // propriedades (o memorial fica sem, para mostrar o primeiro preenchimento)
+  const base = { disciplina: 'Mecânica', cliente: 'INC Empreendimentos', obra: 'Unique Sabiá', art: 'MG20260123456', extras: {} };
+  plano.estado = 'em_trabalho'; art.estado = 'em_trabalho';
+  salvarProps(projeto, plano, { ...base, codigo: null, titulo: 'Plano de rigging — içamento da torre', tipo: 'RIG' }, true, 'DPG', '', 20);
+  salvarProps(projeto, layout, { ...base, codigo: null, titulo: 'Layout do canteiro e posição do guindaste', tipo: 'DES' }, true, 'DPG', '', 18);
+  salvarProps(projeto, art, { ...base, codigo: null, titulo: 'ART do plano de rigging', tipo: 'ART' }, true, 'DPG', '', 15);
+  plano.estado = 'liberado'; art.estado = 'liberado';
 }
 {
   const base = (t: Partial<Rascunho>): Rascunho => ({
@@ -149,7 +191,7 @@ export async function demo<T>(cmd: string, a: Record<string, any>): Promise<T> {
   await new Promise((r) => setTimeout(r, 120));
   const copia = () => structuredClone(projeto) as T;
   switch (cmd) {
-    case 'estado_inicial': return { versao: '0.3.0 (demonstração)', recentes, aviso: null } as T;
+    case 'estado_inicial': return { versao: '0.4.0 (demonstração)', recentes, aviso: null } as T;
     case 'esquecer_recente': recentes = recentes.filter((r) => r.path !== a.pasta); return recentes as T;
     case 'escolher_pasta': return RAIZ as T;
     case 'escolher_arquivo': return 'C:\\Users\\Denys\\Desktop\\Layout_Canteiro.dwg' as T;
@@ -185,6 +227,15 @@ export async function demo<T>(cmd: string, a: Record<string, any>): Promise<T> {
       fecharDemo(art, propria ? 'cancelar' : 'forcar', a.autor, a.nota);
       return copia();
     }
+    case 'salvar_propriedades': {
+      const art = projeto.artefatos.find((x) => x.id === a.artefato)!;
+      salvarProps(projeto, art, a.propriedades, a.gerarCodigo, a.autor, a.nota);
+      return copia();
+    }
+    case 'salvar_configuracao':
+      projeto.configuracao = { ...structuredClone(a.configuracao), event_id: id(), autor: a.autor, created_at: new Date().toISOString() };
+      return copia();
+    case 'exportar_lista_mestra': return undefined as T;
     case 'mudar_estado': mudar(projeto.artefatos.find((x) => x.id === a.artefato)!, a.para, a.autor, a.nota); return copia();
     case 'salvar_melhoria': {
       try {

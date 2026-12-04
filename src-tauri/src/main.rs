@@ -40,6 +40,9 @@ fn main() {
             comandos::reservar,
             comandos::cancelar_reserva,
             comandos::mudar_estado,
+            comandos::salvar_propriedades,
+            comandos::salvar_configuracao,
+            comandos::exportar_lista_mestra,
             comandos::salvar_melhoria,
         ])
         .run(tauri::generate_context!())

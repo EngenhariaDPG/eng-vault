@@ -7,8 +7,11 @@
 use crate::tela::ProjetoTela;
 use engvault_nucleo::{
     ciclo::{self, Estado},
+    config::{self, DadosConfiguracao},
     kaizen::{self, ImprovementDraft},
+    lista_mestra,
     projeto::{self, RecentProject},
+    propriedades::{self, Propriedades},
     reserva,
 };
 use rusqlite::Connection;
@@ -293,4 +296,67 @@ pub fn mudar_estado(
 ) -> Res<ProjetoTela> {
     ciclo::mudar_estado(&PathBuf::from(&pasta), artefato, para, &autor, &nota).map_err(texto)?;
     carregar(&estado, &pasta)
+}
+
+// --- Propriedades, configuração e lista mestra (etapa 2) --------------------------------------
+
+/// Salva as propriedades do documento; `gerar_codigo` gera o código se ainda não tem.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub fn salvar_propriedades(
+    estado: State<'_, Janela>,
+    pasta: String,
+    artefato: Uuid,
+    propriedades: Propriedades,
+    gerar_codigo: bool,
+    autor: String,
+    nota: String,
+) -> Res<ProjetoTela> {
+    propriedades::salvar(
+        &PathBuf::from(&pasta),
+        artefato,
+        propriedades,
+        gerar_codigo,
+        &autor,
+        &nota,
+    )
+    .map_err(texto)?;
+    carregar(&estado, &pasta)
+}
+
+/// Salva a configuração do projeto (vira a que está em vigor).
+#[tauri::command]
+pub fn salvar_configuracao(
+    estado: State<'_, Janela>,
+    pasta: String,
+    configuracao: DadosConfiguracao,
+    autor: String,
+) -> Res<ProjetoTela> {
+    config::salvar(&PathBuf::from(&pasta), configuracao, &autor).map_err(texto)?;
+    carregar(&estado, &pasta)
+}
+
+/// Gera a lista mestra (`formato` = "pdf" ou "xlsx") e grava em `destino`.
+/// `ids` = só os documentos da busca atual; `None` = todos.
+#[tauri::command]
+pub fn exportar_lista_mestra(
+    pasta: String,
+    formato: String,
+    destino: String,
+    ids: Option<Vec<Uuid>>,
+    incluir_obsoletos: bool,
+    autor: String,
+) -> Res<()> {
+    let p = projeto::open_project(&PathBuf::from(&pasta)).map_err(texto)?;
+    let filtro = lista_mestra::Filtro {
+        ids,
+        incluir_obsoletos,
+    };
+    let bytes = match formato.as_str() {
+        "pdf" => lista_mestra::pdf(&p, &filtro, &autor),
+        "xlsx" => lista_mestra::xlsx(&p, &filtro),
+        outro => return Err(format!("Formato desconhecido: {outro}")),
+    }
+    .map_err(texto)?;
+    std::fs::write(&destino, bytes).map_err(|e| format!("Não foi possível gravar {destino}: {e}"))
 }

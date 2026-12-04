@@ -9,7 +9,8 @@
 //! ```
 //!
 //! - Só **Em trabalho** aceita versão nova. Em revisão, Liberado e Obsoleto ficam travados.
-//! - **Liberar** dá à versão atual a revisão formal seguinte (Rev. 0, Rev. 1…).
+//! - **Liberar** dá à versão atual a revisão formal seguinte, no padrão do projeto
+//!   (Rev. 0, Rev. 1… ou Rev. A, Rev. B…, ver `config.rs`).
 //! - Liberado → Em trabalho é "abrir nova revisão": a próxima liberação recebe o número seguinte.
 //!
 //! Os eventos ficam em `ENGVAULT_DATA/lifecycle/<event_id>.json` e nunca são editados. Sem eventos,
@@ -203,14 +204,15 @@ pub fn mudar_estado(
             r.created_at.format("%d/%m/%Y %H:%M UTC")
         ));
     }
-    // revisão formal: 0 na primeira liberação, depois 1, 2…
+    // revisão formal no padrão do projeto: 0, 1, 2… ou A, B, C… (a n-ésima liberação)
+    let padrao = crate::config::atual(&p.configuration).dados.padrao_revisao;
     let revisao_formal = (para == Estado::Liberado).then(|| {
         let liberacoes = ciclo
             .historico
             .iter()
             .filter(|e| e.para == Estado::Liberado)
             .count();
-        liberacoes.to_string()
+        crate::config::rotulo_revisao(padrao, liberacoes)
     });
     let anterior = ciclo.historico.last();
     let evento = EventoCiclo {
@@ -289,6 +291,19 @@ mod tests {
             p.artifacts[0].latest().map(|v| v.revision_id)
         );
         assert!(!c.divergente);
+        Ok(())
+    }
+
+    #[test]
+    fn revisao_por_letras_segue_a_configuracao() -> Result<()> {
+        let (_t, root, _arq, id) = projeto()?;
+        let d = crate::config::DadosConfiguracao {
+            padrao_revisao: crate::config::PadraoRevisao::Letras,
+            ..Default::default()
+        };
+        crate::config::salvar(&root, d, "DPG")?;
+        let e = mudar_estado(&root, id, Estado::Liberado, "DPG", "Emitido")?;
+        assert_eq!(e.revisao_formal.as_deref(), Some("A"));
         Ok(())
     }
 

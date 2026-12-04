@@ -2,7 +2,7 @@
 
 Aplicativo desktop local-first, desenvolvido em Rust, para controle de revisões de arquivos de projetos de engenharia. O MVP permite manter projetos locais ou dentro de uma pasta sincronizada pelo Google Drive for desktop.
 
-> **Estado:** protótipo MVP 0.3 em desenvolvimento. Funções do Autodesk Vault entram aos poucos — ver [`docs/roteiro-vault.md`](docs/roteiro-vault.md). Não usar como sistema de liberação de produto, registro legal ou fonte única de dados críticos sem validação e controles adicionais.
+> **Estado:** protótipo MVP 0.4 em desenvolvimento. Funções do Autodesk Vault entram aos poucos — ver [`docs/roteiro-vault.md`](docs/roteiro-vault.md). Não usar como sistema de liberação de produto, registro legal ou fonte única de dados críticos sem validação e controles adicionais.
 
 ## Interface
 
@@ -12,12 +12,13 @@ ferramentas e rodapé com atalhos. A cor de destaque é **âmbar/cobre** (`app/s
 confundir com o azul do CRM e o índigo do ERP. Componentes e ícones foram copiados do ENG-CLAUDE
 (`app/src/app.css`, `app/src/lib/ui/`); ao mudar um deles lá, copie aqui também.
 
-Atalhos: `Alt+1` artefatos, `Alt+2` Kaizen, `N` novo, `F5` atualizar do disco, `Ctrl+Enter` salva no modal.
+Atalhos: `Alt+1` artefatos, `Alt+2` Kaizen, `Alt+3` configurações, `N` novo, `F5` atualizar do disco, `Ctrl+Enter` salva no modal.
 
 ## Estrutura do código
 
 ```text
-nucleo/     regras — projeto.rs (versões), ciclo.rs (estados), reserva.rs (check-out), kaizen.rs — com os testes
+nucleo/     regras — projeto.rs (versões), ciclo.rs (estados), reserva.rs (check-out), config.rs,
+            propriedades.rs (código), lista_mestra.rs + pdf/ (relatórios), kaizen.rs — com os testes
 src-tauri/  janela Tauri: comandos que a tela chama (comandos.rs) e o formato da tela (tela.rs)
 app/        telas em Svelte (telas/, lib/ui/ copiados do Eng), modo de demonstração em lib/demo.ts
 ```
@@ -28,6 +29,9 @@ app/        telas em Svelte (telas/, lib/ui/ copiados do Eng), modo de demonstra
 - **Reservar** (check-out): exporta a versão atual e mostra aos outros computadores que você está editando. **Registrar alteração** (check-in) devolve a reserva. A reserva de outra pessoa só sai forçando, com justificativa.
 - **Estados**: Em trabalho → Em revisão → Liberado → Obsoleto. Só Em trabalho aceita versão nova; Liberado abre "nova revisão" para voltar a editar. Arquivo reservado não muda de estado.
 - Sem servidor não há trava rígida: reservas feitas offline ao mesmo tempo aparecem como **conflito** quando o Drive sincroniza.
+- **Propriedades e código** (0.4): código automático (`DPG-RIG-0012`), título, tipo, cliente, obra, ART; busca avançada com buscas salvas; **lista mestra** em PDF e planilha. Configurações do projeto em `Alt+3`.
+
+Lista mestra de exemplo sem abrir o programa: `cargo run -p engvault-nucleo --example lista_mestra -- <pasta>`.
 
 ## O que já está no MVP
 

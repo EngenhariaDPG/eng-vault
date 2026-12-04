@@ -7,8 +7,10 @@
 
 use engvault_nucleo::{
     ciclo::{self, Estado, EventoCiclo},
+    config::{self, Configuracao},
     kaizen::{ImprovementEvent, ImprovementStatus},
     projeto::{self, LoadedProject, RevisionEvent},
+    propriedades::{self, EventoPropriedades, Propriedades},
     reserva::{self, EventoReserva},
 };
 use serde::Serialize;
@@ -31,6 +33,8 @@ pub struct ProjetoTela {
     pub melhorias: Vec<MelhoriaTela>,
     /// Avisos de leitura (registros ilegíveis, cópias de conflito do Drive).
     pub avisos: Vec<String>,
+    /// Configuração em vigor (código, tipos, padrão de revisão).
+    pub configuracao: Configuracao,
 }
 
 /// Um artefato e as revisões dele.
@@ -60,6 +64,12 @@ pub struct ArtefatoTela {
     pub reservas: Vec<EventoReserva>,
     /// Todos os eventos de reserva do artefato (para a aba Atividade).
     pub historico_reservas: Vec<EventoReserva>,
+    /// Propriedades atuais (código, título, tipo…).
+    pub propriedades: Propriedades,
+    /// Histórico das propriedades (vazio = nunca preenchidas).
+    pub historico_propriedades: Vec<EventoPropriedades>,
+    /// O código deste documento também está em outro (gerado offline ao mesmo tempo).
+    pub codigo_repetido: bool,
 }
 
 /// Uma revisão, com a informação de disponibilidade local.
@@ -88,11 +98,13 @@ pub struct MelhoriaTela {
 impl ProjetoTela {
     /// Converte o projeto carregado, conferindo no disco a presença de cada conteúdo.
     pub fn de(p: LoadedProject) -> Self {
+        let repetidos = propriedades::codigos_repetidos(&p);
         let artefatos = p
             .artifacts
             .iter()
             .map(|a| {
                 let c = ciclo::ciclo_de(&p.lifecycle, a.id);
+                let (props, historico_props) = propriedades::atuais(&p.properties, a.id);
                 ArtefatoTela {
                     id: a.id,
                     nome: a.file_name.clone(),
@@ -113,6 +125,9 @@ impl ProjetoTela {
                         .filter(|e| e.artifact_id == a.id)
                         .cloned()
                         .collect(),
+                    codigo_repetido: props.codigo.as_ref().is_some_and(|c| repetidos.contains(c)),
+                    propriedades: props,
+                    historico_propriedades: historico_props,
                     revisoes: a
                         .revisions
                         .iter()
@@ -141,7 +156,8 @@ impl ProjetoTela {
             criado_em: p.info.created_at.to_rfc3339(),
             artefatos,
             melhorias,
-            avisos: p.warnings,
+            avisos: p.warnings.clone(),
+            configuracao: config::atual(&p.configuration),
         }
     }
 }
