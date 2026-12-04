@@ -3,7 +3,7 @@
 // ajustar as telas. Não entra na versão compilada (o `api.ts` só importa este arquivo em DEV).
 // As regras de verdade (transições, campos obrigatórios) estão no núcleo em Rust; aqui só o
 // mínimo para as telas responderem.
-import type { Artefato, Etapa, EventoMelhoria, Melhoria, Projeto, Rascunho, Recente, Revisao } from './tipos';
+import type { Artefato, EstadoCiclo, Etapa, EventoMelhoria, Melhoria, Projeto, Rascunho, Recente, Revisao } from './tipos';
 
 const RAIZ = 'G:\\Meu Drive\\DPG\\Projetos\\Unique Sabiá — Rigging';
 let seq = 1000;
@@ -23,7 +23,50 @@ function artefato(nome: string, revs: [string, string, number][], divergir = fal
       author, change_note, created_at: dias(d), disponivel: !(divergir && i === revs.length - 1),
     });
   });
-  return { id: aid, nome, divergente: divergir, revisoes };
+  return {
+    id: aid, nome, divergente: divergir, revisoes, estado: 'em_trabalho', estados_permitidos: PERMITIDOS.em_trabalho,
+    revisao_formal: null, versao_liberada: null, ciclo_divergente: false, ciclo: [], reservas: [], historico_reservas: [],
+  };
+}
+
+/** Transições do ciclo de vida (as mesmas de `nucleo/src/ciclo.rs`). */
+const PERMITIDOS: Record<EstadoCiclo, EstadoCiclo[]> = {
+  em_trabalho: ['em_revisao', 'liberado', 'obsoleto'],
+  em_revisao: ['em_trabalho', 'liberado'],
+  liberado: ['em_trabalho', 'obsoleto'],
+  obsoleto: ['em_trabalho'],
+};
+const mesmo = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Muda o estado no projeto de exemplo, com as regras do núcleo. */
+function mudar(a: Artefato, para: EstadoCiclo, autor: string, nota: string, d = 0) {
+  if (!PERMITIDOS[a.estado].includes(para)) throw new Error('Transição não permitida.');
+  if (a.reservas.length) throw new Error(`O arquivo está reservado por ${a.reservas[0].autor}. Devolva a reserva antes de mudar o estado.`);
+  const ant = a.ciclo[a.ciclo.length - 1];
+  const rev = para === 'liberado' ? String(a.ciclo.filter((e) => e.para === 'liberado').length) : null;
+  const v = a.revisoes[a.revisoes.length - 1];
+  a.ciclo.push({ event_id: id(), artifact_id: a.id, sequence: a.ciclo.length + 1, parent_event_id: ant?.event_id ?? null,
+    de: a.estado, para, revision_id: v.revision_id, revisao_formal: rev, autor, nota, created_at: dias(d) });
+  a.estado = para;
+  a.estados_permitidos = PERMITIDOS[para];
+  if (rev !== null) { a.revisao_formal = rev; a.versao_liberada = v.revision_id; }
+}
+
+/** Abre uma reserva no projeto de exemplo. */
+function reservarDemo(a: Artefato, autor: string, computador: string, d = 0) {
+  if (a.estado !== 'em_trabalho') throw new Error(`O arquivo está ${a.estado === 'liberado' ? 'Liberado' : 'travado'}. Volte para Em trabalho antes de reservar.`);
+  if (a.reservas.length) throw new Error(`O arquivo já está reservado por ${a.reservas[0].autor}.`);
+  const e = { event_id: id(), artifact_id: a.id, acao: 'reservar' as const, reserva_id: null,
+    revision_id: a.revisoes[a.revisoes.length - 1].revision_id, autor, computador, nota: '', created_at: dias(d) };
+  a.reservas.push(e); a.historico_reservas.push(e);
+}
+
+/** Fecha uma reserva no projeto de exemplo. */
+function fecharDemo(a: Artefato, acao: 'concluir' | 'cancelar' | 'forcar', autor: string, nota = '', revision_id: string | null = null) {
+  const r = a.reservas[0];
+  a.historico_reservas.push({ event_id: id(), artifact_id: a.id, acao, reserva_id: r.event_id, revision_id, autor,
+    computador: 'PC-ESCRITORIO', nota, created_at: dias(0) });
+  a.reservas = [];
 }
 
 const PERMITIDAS: Record<Etapa, Etapa[]> = {
@@ -67,6 +110,16 @@ const projeto: Projeto = {
   ],
   melhorias: [],
 };
+// cenário: plano liberado duas vezes, memorial em revisão, layout reservado por outra pessoa, ART liberada
+{
+  const [plano, memorial, layout, art] = projeto.artefatos;
+  mudar(plano, 'liberado', 'DPG', 'Emitido para comentários do cliente', 8);
+  mudar(plano, 'em_trabalho', 'DPG', 'Comentários da INC: ajustar raio', 7);
+  mudar(plano, 'liberado', 'DPG', 'Emitido para execução', 2);
+  mudar(memorial, 'em_revisao', 'DPG', 'Conferência da segunda verificação', 1);
+  reservarDemo(layout, 'BV', 'NOTEBOOK-OBRA', 0.2);
+  mudar(art, 'liberado', 'DPG', 'ART registrada no CREA-MG', 15);
+}
 {
   const base = (t: Partial<Rascunho>): Rascunho => ({
     title: '', owner: 'DPG', scope: '', problem: '', cause_hypothesis: '', observation_evidence: '', baseline: '',
@@ -96,7 +149,7 @@ export async function demo<T>(cmd: string, a: Record<string, any>): Promise<T> {
   await new Promise((r) => setTimeout(r, 120));
   const copia = () => structuredClone(projeto) as T;
   switch (cmd) {
-    case 'estado_inicial': return { versao: '0.2.0 (demonstração)', recentes, aviso: null } as T;
+    case 'estado_inicial': return { versao: '0.3.0 (demonstração)', recentes, aviso: null } as T;
     case 'esquecer_recente': recentes = recentes.filter((r) => r.path !== a.pasta); return recentes as T;
     case 'escolher_pasta': return RAIZ as T;
     case 'escolher_arquivo': return 'C:\\Users\\Denys\\Desktop\\Layout_Canteiro.dwg' as T;
@@ -109,6 +162,8 @@ export async function demo<T>(cmd: string, a: Record<string, any>): Promise<T> {
       if (!a.nota?.trim()) throw new Error('Informe a justificativa da alteração.');
       const nome = String(a.arquivo).split('\\').pop()!;
       let art = projeto.artefatos.find((x) => x.id === a.artefato);
+      if (art && art.estado !== 'em_trabalho') throw new Error('O arquivo não está Em trabalho: não aceita versão nova.');
+      if (art?.reservas.some((r) => !mesmo(r.autor, a.autor))) throw new Error(`O arquivo está reservado por ${art.reservas[0].autor}.`);
       if (!art) { art = artefato(nome, []); projeto.artefatos.push(art); }
       const base = art.revisoes.find((r) => r.revision_id === a.base) ?? art.revisoes[art.revisoes.length - 1];
       art.revisoes.push({
@@ -116,9 +171,21 @@ export async function demo<T>(cmd: string, a: Record<string, any>): Promise<T> {
         parent_sha256: base?.sha256 ?? null, parent_revision_id: base?.revision_id ?? null, author: a.autor,
         change_note: a.nota, created_at: new Date().toISOString(), disponivel: true,
       });
+      art.divergente = false; // a versão nova parte da atual: encerra a divergência (como no núcleo)
+      if (art.reservas.length) fecharDemo(art, 'concluir', a.autor, 'Versão registrada', art.revisoes[art.revisoes.length - 1].revision_id);
       return copia();
     }
     case 'exportar_revisao': return undefined as T;
+    case 'reservar': reservarDemo(projeto.artefatos.find((x) => x.id === a.artefato)!, a.autor, 'PC-ESCRITORIO'); return copia();
+    case 'cancelar_reserva': {
+      const art = projeto.artefatos.find((x) => x.id === a.artefato)!;
+      const propria = mesmo(art.reservas[0].autor, a.autor);
+      if (!propria && !a.forcar) throw new Error(`A reserva é de ${art.reservas[0].autor}. Use "Forçar".`);
+      if (!propria && !a.nota.trim()) throw new Error('Explique por que a reserva está sendo forçada.');
+      fecharDemo(art, propria ? 'cancelar' : 'forcar', a.autor, a.nota);
+      return copia();
+    }
+    case 'mudar_estado': mudar(projeto.artefatos.find((x) => x.id === a.artefato)!, a.para, a.autor, a.nota); return copia();
     case 'salvar_melhoria': {
       try {
         const m: Melhoria = gravarMelhoria(projeto, a.melhoria, a.rascunho, a.autor, a.nota);

@@ -1,6 +1,6 @@
 // As cinco cores de situação da suíte Eng (mesmo sentido do `situacao.ts` do ENG-CLAUDE):
 // cinza = parado, azul = em andamento, amarelo = atenção, vermelho = deu errado, verde = concluído.
-import type { Etapa } from './tipos';
+import type { EstadoCiclo, Etapa } from './tipos';
 
 /** Uma das cinco cores de situação. */
 export type Cor = 'cinza' | 'azul' | 'amarelo' | 'vermelho' | 'verde';
@@ -27,3 +27,16 @@ export const ETAPAS: Record<Etapa, { rotulo: string; cor: Cor; pdca: string }> =
 
 /** O caminho normal (sem "Não adotada"), para a régua de etapas da ficha. */
 export const CAMINHO: Etapa[] = ['idea', 'evaluation', 'planned', 'in_progress', 'verification', 'incorporated'];
+
+/** Estados do ciclo de vida dos artefatos: nome, cor e o que significa (para o modal de estado). */
+export const ESTADOS: Record<EstadoCiclo, { rotulo: string; cor: Cor; acao: string; explica: string }> = {
+  em_trabalho: { rotulo: 'Em trabalho', cor: 'azul', acao: 'Voltar para Em trabalho', explica: 'Aceita versões novas. Saindo de Liberado, abre uma nova revisão.' },
+  em_revisao: { rotulo: 'Em revisão', cor: 'amarelo', acao: 'Enviar para revisão', explica: 'Travado para conferência: aprovar libera; reprovar volta para Em trabalho.' },
+  liberado: { rotulo: 'Liberado', cor: 'verde', acao: 'Liberar', explica: 'Recebe a revisão formal seguinte e fica travado.' },
+  obsoleto: { rotulo: 'Obsoleto', cor: 'cinza', acao: 'Tornar obsoleto', explica: 'Fora de uso, travado. Pode ser reativado depois.' },
+};
+
+/** "Rev. 0" para a tela; `—` antes da primeira liberação. */
+export function rotuloRevisao(r: string | null): string {
+  return r === null ? '—' : `Rev. ${r}`;
+}

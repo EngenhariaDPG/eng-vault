@@ -7,7 +7,9 @@
 //! ├── project.json     identificação do projeto (gravado uma vez)
 //! ├── objects/<sha256> conteúdo de cada revisão, com o nome igual ao hash (imutável)
 //! ├── events/<id>.json um evento por revisão (imutável, nunca editado)
-//! └── improvements/    eventos do Kaizen (ver `kaizen.rs`)
+//! ├── improvements/    eventos do Kaizen (ver `kaizen.rs`)
+//! ├── lifecycle/       mudanças de estado e revisões formais (ver `ciclo.rs`)
+//! └── reservations/    reservas para edição, o check-out (ver `reserva.rs`)
 //! ```
 //!
 //! Tudo é só acrescentado: nenhum arquivo é reescrito depois de criado. Assim a pasta pode ficar
@@ -20,7 +22,11 @@
 //! (`<id> (1).json`). Ao carregar, os eventos repetidos (mesmo `revision_id`) são lidos uma vez só
 //! e geram um aviso — antes apareciam como revisões duplicadas.
 
-use crate::kaizen::{self, Improvement};
+use crate::{
+    ciclo::{self, EventoCiclo},
+    kaizen::{self, Improvement},
+    reserva::{self, EventoReserva},
+};
 use anyhow::{anyhow, Context, Result};
 use chrono::{DateTime, Utc};
 use directories::ProjectDirs;
@@ -58,7 +64,10 @@ pub struct ProjectInfo {
     pub created_at: DateTime<Utc>,
 }
 
-/// Uma revisão de um artefato (`events/<revision_id>.json`). Nunca é editada depois de gravada.
+/// Uma **versão** de um artefato (`events/<revision_id>.json`). Nunca é editada depois de gravada.
+///
+/// Os nomes dos campos ficaram do formato 0.1 (`revision_*`). Na tela isto é a "versão" (v1, v2…),
+/// como no Autodesk Vault; a revisão formal (Rev. 0, Rev. 1…) é dada na liberação (`ciclo.rs`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RevisionEvent {
     /// Versão do formato do evento.
@@ -71,7 +80,7 @@ pub struct RevisionEvent {
     pub file_name: String,
     /// Hash SHA-256 do conteúdo, que também é o nome do arquivo em `objects/`.
     pub sha256: String,
-    /// Número da revisão (1, 2, 3…). Dois computadores offline podem gerar o mesmo número;
+    /// Número da versão (1, 2, 3…). Dois computadores offline podem gerar o mesmo número;
     /// nesse caso o artefato fica marcado como divergente (ver [`Artifact::has_branch`]).
     pub revision_number: u32,
     /// Hash da revisão-base. Mantido para os projetos antigos, que só tinham este campo.
@@ -105,29 +114,38 @@ impl Artifact {
         self.revisions.last()
     }
 
-    /// `true` quando duas ou mais revisões partem da mesma base, ou repetem o mesmo número —
-    /// sinal de trabalho concorrente (por exemplo, dois computadores offline). Nada foi
-    /// sobrescrito; o usuário decide qual caminho seguir.
+    /// `true` quando há **divergência em aberto**: a versão mais recente tem uma "irmã" (outra
+    /// versão que parte da mesma base) ou repete o número de outra — sinal de trabalho
+    /// concorrente (por exemplo, dois computadores offline). Nada foi sobrescrito.
+    ///
+    /// Registrar uma versão nova a partir de um dos caminhos (a que "une as duas") resolve a
+    /// divergência: os caminhos paralelos continuam no histórico, mas não ficam mais em aberto.
     ///
     /// A base é o `parent_revision_id`; nos eventos antigos, sem esse campo, usa-se o hash.
-    /// Contar pelo id evita o falso alarme de quando um arquivo volta a um conteúdo anterior
-    /// (mesmo hash em duas revisões diferentes).
+    /// Comparar pelo id evita o falso alarme de quando um arquivo volta a um conteúdo anterior
+    /// (mesmo hash em duas versões diferentes).
     pub fn has_branch(&self) -> bool {
-        let mut filhos: HashMap<String, usize> = HashMap::new();
-        let mut numeros: HashSet<u32> = HashSet::new();
-        let mut numero_repetido = false;
-        for rev in &self.revisions {
-            let base = match (rev.parent_revision_id, &rev.parent_sha256) {
+        /// Chave da base de uma versão (id; nos eventos antigos, o hash).
+        fn base(rev: &RevisionEvent) -> Option<String> {
+            match (rev.parent_revision_id, &rev.parent_sha256) {
                 (Some(id), _) => Some(format!("id:{id}")),
                 (None, Some(sha)) => Some(format!("sha:{sha}")),
                 (None, None) => None,
-            };
-            if let Some(base) = base {
-                *filhos.entry(base).or_default() += 1;
             }
-            numero_repetido |= !numeros.insert(rev.revision_number);
         }
-        numero_repetido || filhos.values().any(|n| *n > 1)
+        let Some(ultima) = self.latest() else {
+            return false;
+        };
+        let mesma_base = base(ultima).is_some_and(|b| {
+            self.revisions
+                .iter()
+                .filter(|r| r.revision_id != ultima.revision_id)
+                .any(|r| base(r).as_ref() == Some(&b))
+        });
+        let mesmo_numero = self.revisions.iter().any(|r| {
+            r.revision_id != ultima.revision_id && r.revision_number == ultima.revision_number
+        });
+        mesma_base || mesmo_numero
     }
 }
 
@@ -142,6 +160,10 @@ pub struct LoadedProject {
     pub artifacts: Vec<Artifact>,
     /// Registros de melhoria (Kaizen/PDCA).
     pub improvements: Vec<Improvement>,
+    /// Todos os eventos de ciclo de vida (use [`ciclo::ciclo_de`] para um artefato).
+    pub lifecycle: Vec<EventoCiclo>,
+    /// Todos os eventos de reserva (use [`reserva::ativas`] para um artefato).
+    pub reservations: Vec<EventoReserva>,
     /// Avisos de leitura (registro ilegível, cópia de conflito ignorada…). Nada é apagado.
     pub warnings: Vec<String>,
 }
@@ -174,7 +196,13 @@ pub fn initialize_project(root: &Path, name: &str) -> Result<ProjectInfo> {
     if base.join("project.json").exists() {
         return Err(anyhow!("Esta pasta já contém um projeto EngVault."));
     }
-    for sub in ["objects", "events", "improvements"] {
+    for sub in [
+        "objects",
+        "events",
+        "improvements",
+        "lifecycle",
+        "reservations",
+    ] {
         fs::create_dir_all(base.join(sub))?;
     }
     let info = ProjectInfo {
@@ -237,11 +265,25 @@ pub fn open_project(root: &Path) -> Result<LoadedProject> {
     artifacts.sort_by_key(|a| a.file_name.to_lowercase());
 
     let improvements = kaizen::load_improvements(&base, &mut warnings)?;
+    let lifecycle: Vec<EventoCiclo> = read_event_dir(
+        &base.join("lifecycle"),
+        "ciclo de vida",
+        |e: &EventoCiclo| (e.schema_version, e.event_id),
+        &mut warnings,
+    )?;
+    let reservations: Vec<EventoReserva> = read_event_dir(
+        &base.join("reservations"),
+        "reserva",
+        |e: &EventoReserva| (e.schema_version, e.event_id),
+        &mut warnings,
+    )?;
     Ok(LoadedProject {
         root: root.to_path_buf(),
         info,
         artifacts,
         improvements,
+        lifecycle,
+        reservations,
         warnings,
     })
 }
@@ -278,12 +320,18 @@ where
     let mut repetidos = 0usize;
     let mut saida = Vec::new();
     for path in paths {
-        let nome = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+        let nome = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
         match read_json::<T>(&path) {
             Ok(evento) => {
                 let (versao, id) = chave(&evento);
                 if versao > SCHEMA_VERSION {
-                    warnings.push(format!("Registro de {tipo} de versão mais nova, ignorado: {nome}"));
+                    warnings.push(format!(
+                        "Registro de {tipo} de versão mais nova, ignorado: {nome}"
+                    ));
                 } else if vistos.insert(id) {
                     saida.push(evento);
                 } else {
@@ -350,9 +398,20 @@ fn create_revision(
     let loaded = open_project(root)?;
 
     // Número da revisão e base: artefato novo começa em 1, sem base.
+    // `reserva_aberta`: reserva do próprio autor, fechada (check-in) depois de gravar a versão.
+    let mut reserva_aberta = None;
     let (artifact_id, revision_number, parent) = match existing {
         None => (Uuid::new_v4(), 1, None),
         Some((id, base_id)) => {
+            // só "Em trabalho" aceita versão nova; reserva de outra pessoa bloqueia
+            let estado = ciclo::ciclo_de(&loaded.lifecycle, id).estado;
+            if !estado.aceita_versao() {
+                return Err(anyhow!(
+                    "O arquivo está {}: não aceita versão nova. Volte para Em trabalho (ou abra nova revisão) antes de registrar a alteração.",
+                    estado.rotulo()
+                ));
+            }
+            reserva_aberta = reserva::conferir_antes_de_versao(&loaded.reservations, id, author)?;
             let artifact = loaded
                 .artifacts
                 .iter()
@@ -406,6 +465,10 @@ fn create_revision(
             .join(format!("{}.json", event.revision_id)),
         &event,
     )?;
+    // check-in: devolve a reserva de quem registrou
+    if let Some(reserva_id) = reserva_aberta {
+        reserva::concluir(root, artifact_id, reserva_id, event.revision_id, author)?;
+    }
     Ok(event)
 }
 
@@ -600,7 +663,8 @@ mod tests {
     use super::*;
 
     /// Cria um projeto de teste com um artefato de duas revisões.
-    fn projeto_com_duas_revisoes() -> Result<(tempfile::TempDir, PathBuf, RevisionEvent, RevisionEvent)> {
+    fn projeto_com_duas_revisoes(
+    ) -> Result<(tempfile::TempDir, PathBuf, RevisionEvent, RevisionEvent)> {
         let temp = tempfile::tempdir()?;
         let root = temp.path().join("project");
         let source = temp.path().join("bracket.step");
@@ -608,7 +672,14 @@ mod tests {
         fs::write(&source, b"modelo CAD revisao 1")?;
         let r1 = add_artifact(&root, &source, "AS", "Primeira emissão para revisão")?;
         fs::write(&source, b"modelo CAD revisao 2")?;
-        let r2 = add_revision(&root, r1.artifact_id, None, &source, "AS", "Ajuste do furo de fixação")?;
+        let r2 = add_revision(
+            &root,
+            r1.artifact_id,
+            None,
+            &source,
+            "AS",
+            "Ajuste do furo de fixação",
+        )?;
         Ok((temp, root, r1, r2))
     }
 
@@ -661,11 +732,29 @@ mod tests {
         // O usuário editou a R1 (não a R2, que é a mais recente).
         let source = temp.path().join("bracket.step");
         fs::write(&source, b"alternativa a partir da R1")?;
-        let r3 = add_revision(&root, r1.artifact_id, Some(r1.revision_id), &source, "BC", "Alternativa")?;
+        let r3 = add_revision(
+            &root,
+            r1.artifact_id,
+            Some(r1.revision_id),
+            &source,
+            "BC",
+            "Alternativa",
+        )?;
         assert_eq!(r3.parent_revision_id, Some(r1.revision_id));
         assert_eq!(r3.revision_number, 3);
-        // R2 e R3 partem da R1: há divergência.
+        // R2 e R3 partem da R1: há divergência em aberto.
         assert!(open_project(&root)?.artifacts[0].has_branch());
+        // a versão que une os dois caminhos resolve a divergência
+        fs::write(&source, b"une as duas alternativas")?;
+        add_revision(
+            &root,
+            r1.artifact_id,
+            Some(r3.revision_id),
+            &source,
+            "BC",
+            "Unifica",
+        )?;
+        assert!(!open_project(&root)?.artifacts[0].has_branch());
         Ok(())
     }
 
@@ -687,8 +776,15 @@ mod tests {
         let other = temp.path().join("outro.pdf");
         fs::write(&other, b"pdf")?;
         let o1 = add_artifact(&root, &other, "AS", "Outro")?;
-        let err = add_revision(&root, r1.artifact_id, Some(o1.revision_id), &other, "AS", "x")
-            .unwrap_err();
+        let err = add_revision(
+            &root,
+            r1.artifact_id,
+            Some(o1.revision_id),
+            &other,
+            "AS",
+            "x",
+        )
+        .unwrap_err();
         assert!(err.to_string().contains("revisão-base"));
         Ok(())
     }

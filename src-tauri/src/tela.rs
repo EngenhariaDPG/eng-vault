@@ -6,8 +6,10 @@
 //! disco para cada revisão a cada quadro).
 
 use engvault_nucleo::{
+    ciclo::{self, Estado, EventoCiclo},
     kaizen::{ImprovementEvent, ImprovementStatus},
     projeto::{self, LoadedProject, RevisionEvent},
+    reserva::{self, EventoReserva},
 };
 use serde::Serialize;
 use uuid::Uuid;
@@ -38,10 +40,26 @@ pub struct ArtefatoTela {
     pub id: Uuid,
     /// Nome do arquivo na revisão mais recente.
     pub nome: String,
-    /// Há revisões paralelas (mesma base ou mesmo número).
+    /// Há versões paralelas (mesma base ou mesmo número).
     pub divergente: bool,
-    /// Revisões em ordem crescente.
+    /// Versões em ordem crescente (o nome `revisoes` ficou da 0.2).
     pub revisoes: Vec<RevisaoTela>,
+    /// Estado no ciclo de vida.
+    pub estado: Estado,
+    /// Estados para onde pode ir (a tela só oferece estes).
+    pub estados_permitidos: Vec<Estado>,
+    /// Última revisão formal ("0", "1"…), se já foi liberado alguma vez.
+    pub revisao_formal: Option<String>,
+    /// Versão que recebeu a última revisão formal.
+    pub versao_liberada: Option<Uuid>,
+    /// Mudanças de estado concorrentes.
+    pub ciclo_divergente: bool,
+    /// Histórico de estados, em ordem.
+    pub ciclo: Vec<EventoCiclo>,
+    /// Reservas ativas (mais de uma = conflito entre computadores offline).
+    pub reservas: Vec<EventoReserva>,
+    /// Todos os eventos de reserva do artefato (para a aba Atividade).
+    pub historico_reservas: Vec<EventoReserva>,
 }
 
 /// Uma revisão, com a informação de disponibilidade local.
@@ -73,18 +91,37 @@ impl ProjetoTela {
         let artefatos = p
             .artifacts
             .iter()
-            .map(|a| ArtefatoTela {
-                id: a.id,
-                nome: a.file_name.clone(),
-                divergente: a.has_branch(),
-                revisoes: a
-                    .revisions
-                    .iter()
-                    .map(|r| RevisaoTela {
-                        disponivel: projeto::object_exists(&p.root, r),
-                        evento: r.clone(),
-                    })
-                    .collect(),
+            .map(|a| {
+                let c = ciclo::ciclo_de(&p.lifecycle, a.id);
+                ArtefatoTela {
+                    id: a.id,
+                    nome: a.file_name.clone(),
+                    divergente: a.has_branch(),
+                    estado: c.estado,
+                    estados_permitidos: c.estado.permitidos(),
+                    revisao_formal: c.revisao_formal,
+                    versao_liberada: c.versao_liberada,
+                    ciclo_divergente: c.divergente,
+                    ciclo: c.historico,
+                    reservas: reserva::ativas(&p.reservations, a.id)
+                        .into_iter()
+                        .cloned()
+                        .collect(),
+                    historico_reservas: p
+                        .reservations
+                        .iter()
+                        .filter(|e| e.artifact_id == a.id)
+                        .cloned()
+                        .collect(),
+                    revisoes: a
+                        .revisions
+                        .iter()
+                        .map(|r| RevisaoTela {
+                            disponivel: projeto::object_exists(&p.root, r),
+                            evento: r.clone(),
+                        })
+                        .collect(),
+                }
             })
             .collect();
         let melhorias = p

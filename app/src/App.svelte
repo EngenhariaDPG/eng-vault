@@ -16,7 +16,7 @@
 
   /** As telas do menu (a ordem é a das teclas Alt+1, Alt+2). */
   const TELAS = [
-    { caminho: '/artefatos', rotulo: 'Artefatos e revisões', tecla: '1' },
+    { caminho: '/artefatos', rotulo: 'Artefatos', tecla: '1' },
     { caminho: '/kaizen', rotulo: 'Kaizen / PDCA', tecla: '2' },
   ];
 
@@ -74,7 +74,11 @@
   }
 
   const avisos = $derived(app.projeto?.avisos ?? []);
-  const divergentes = $derived(app.projeto?.artefatos.filter((a) => a.divergente).length ?? 0);
+  const divergentes = $derived(app.projeto?.artefatos.filter((a) => a.divergente || a.reservas.length > 1).length ?? 0);
+  /** reservas do responsável deste computador (lembrete no rodapé, como o "checked out to me" do Vault) */
+  const minhasReservas = $derived(
+    app.projeto?.artefatos.filter((a) => a.reservas.some((r) => r.autor.trim().toLowerCase() === app.autor.trim().toLowerCase())).length ?? 0,
+  );
 </script>
 
 <svelte:window onkeydown={tecla} />
@@ -148,10 +152,11 @@
   <footer class="flex h-6 shrink-0 items-center gap-4 overflow-hidden border-t border-borda bg-barra px-3 font-mono t-legenda whitespace-nowrap text-texto-3">
     {#if app.projeto}
       {#if divergentes}
-        <span><span class="text-alerta">●</span> {contar(divergentes, 'artefato divergente', 'artefatos divergentes')}</span>
+        <span><span class="text-alerta">●</span> {contar(divergentes, 'artefato com conflito', 'artefatos com conflito')}</span>
       {:else}
         <span><span class="text-ok">●</span> Tudo certo</span>
       {/if}
+      {#if minhasReservas}<span class="text-acento">{contar(minhasReservas, 'arquivo reservado por você', 'arquivos reservados por você')}</span>{/if}
       <span class="hidden md:inline"><span class="kbd">N</span> novo · <span class="kbd">Alt 1–2</span> telas · <span class="kbd">F5</span> atualizar do disco</span>
     {/if}
     <span class="ml-auto">EngVault {app.versao}</span>

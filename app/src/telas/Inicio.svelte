@@ -52,7 +52,7 @@
 <div class="mx-auto flex w-full max-w-6xl flex-col gap-4 px-6 py-8">
   <div>
     <h1 class="titulo-pagina">Projetos</h1>
-    <p class="sub">Cada revisão fica guardada sem ser sobrescrita, com responsável e justificativa. Use uma pasta local ou uma pasta do Google Drive for desktop.</p>
+    <p class="sub">Cada versão fica guardada sem ser sobrescrita, com responsável e justificativa; reserva, ciclo de vida e revisão formal como no Autodesk Vault. Use uma pasta local ou uma pasta do Google Drive for desktop.</p>
   </div>
 
   <div class="grid grid-cols-[minmax(0,22rem)_minmax(0,1fr)] gap-4">

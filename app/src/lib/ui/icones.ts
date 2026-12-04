@@ -83,5 +83,8 @@ export const ICONES: Record<string, string> = {
   historico: 'M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 7v5l3 2',
   ramo: 'M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a9 9 0 0 1-9 9',
   nuvem: 'M7 18a5 5 0 1 1 .9-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8z',
+  cadeado: 'M6 11h12v10H6zM8.5 11V7.5a3.5 3.5 0 0 1 7 0V11',
+  destravar: 'M6 11h12v10H6zM8.5 11V7.5a3.5 3.5 0 0 1 6.8-1.2',
+  estado: 'M4 12h4l2-5 4 10 2-5h4',
   kaizen: 'M12 3a9 9 0 1 1-8.5 6M3.5 3v6h6M9 12l2 2 4-4',
 };

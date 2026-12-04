@@ -1,7 +1,8 @@
 <script lang="ts">
-  // Registrar uma alteração: um artefato novo (revisão 1) ou uma revisão nova de um existente.
-  // Responsável e justificativa são obrigatórios (o núcleo também confere). Na revisão nova o
-  // usuário diz de qual revisão partiu — isso fica gravado e permite ver divergências.
+  // Registrar uma alteração (o check-in do Vault): um artefato novo (versão 1) ou uma versão nova
+  // de um existente. Responsável e justificativa são obrigatórios (o núcleo também confere). Na
+  // versão nova o usuário diz de qual versão partiu — fica gravado e permite ver divergências.
+  // Se o usuário tinha reservado o arquivo, o núcleo devolve a reserva ao gravar.
   import { api } from '$lib/api';
   import { app, definirAutor } from '$lib/estado.svelte';
   import { dataHora } from '$lib/formato';
@@ -20,7 +21,7 @@
     aberto?: boolean;
     /** `null` = artefato novo */
     artefato?: Artefato | null;
-    /** revisão-base sugerida (`null` = a mais recente) */
+    /** versão-base sugerida (`null` = a mais recente; com reserva, a da reserva) */
     base?: string | null;
     onregistrado?: (artefatoId: string) => void;
   } = $props();
@@ -60,7 +61,7 @@
         : await api.adicionarArtefato(raiz, arquivo, app.autor, nota);
       // o artefato registrado: o existente, ou o novo (o que tem o arquivo e só uma revisão)
       const id = artefato?.id ?? app.projeto.artefatos.find((a) => a.nome === nomeArquivo && a.revisoes.length === 1)?.id;
-      toast.ok(artefato ? `Revisão nova de "${artefato.nome}" registrada.` : `"${nomeArquivo}" registrado como revisão 1.`);
+      toast.ok(artefato ? `Versão nova de "${artefato.nome}" registrada.` : `"${nomeArquivo}" registrado como versão 1.`);
       aberto = false;
       if (id) onregistrado?.(id);
     } catch (e) {
@@ -71,7 +72,7 @@
   }
 </script>
 
-<Modal bind:aberto titulo={artefato ? `Nova revisão — ${artefato.nome}` : 'Adicionar artefato'} onenviar={registrar}>
+<Modal bind:aberto titulo={artefato ? `Registrar alteração — ${artefato.nome}` : 'Adicionar artefato'} onenviar={registrar}>
   <div class="flex flex-col gap-3">
     <Campo rotulo="Arquivo" obrigatorio erro={tentou && !arquivo ? 'Escolha o arquivo.' : undefined}
       dica={artefato ? 'O arquivo que você editou no CAD, na planilha ou no editor.' : 'Qualquer formato: DWG, PDF, XLSX, TEX, imagens…'}>
@@ -82,10 +83,10 @@
     </Campo>
 
     {#if artefato}
-      <Campo rotulo="Revisão-base" dica="A revisão que você abriu para editar. Partir de uma revisão antiga cria um caminho paralelo, que fica marcado.">
+      <Campo rotulo="Versão-base" dica="A versão que você abriu para editar. Partir de uma versão antiga cria um caminho paralelo, que fica marcado.">
         <select class="input" bind:value={baseEscolhida}>
           {#each [...artefato.revisoes].reverse() as r (r.revision_id)}
-            <option value={r.revision_id}>R{r.revision_number} · {dataHora(r.created_at)} · {r.author} — {r.change_note}</option>
+            <option value={r.revision_id}>v{r.revision_number} · {dataHora(r.created_at)} · {r.author} — {r.change_note}</option>
           {/each}
         </select>
       </Campo>

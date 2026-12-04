@@ -22,7 +22,7 @@ fn main() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .manage(comandos::Estado {
+        .manage(comandos::Janela {
             db: Mutex::new(db),
             falha_db,
         })
@@ -37,6 +37,9 @@ fn main() {
             comandos::adicionar_artefato,
             comandos::adicionar_revisao,
             comandos::exportar_revisao,
+            comandos::reservar,
+            comandos::cancelar_reserva,
+            comandos::mudar_estado,
             comandos::salvar_melhoria,
         ])
         .run(tauri::generate_context!())

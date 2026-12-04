@@ -6,8 +6,10 @@
 
 use crate::tela::ProjetoTela;
 use engvault_nucleo::{
+    ciclo::{self, Estado},
     kaizen::{self, ImprovementDraft},
     projeto::{self, RecentProject},
+    reserva,
 };
 use rusqlite::Connection;
 use serde::Serialize;
@@ -17,7 +19,7 @@ use tauri_plugin_dialog::DialogExt;
 use uuid::Uuid;
 
 /// Estado da janela: o índice local de projetos recentes.
-pub struct Estado {
+pub struct Janela {
     /// Conexão com o índice local (`None` se não abriu).
     pub db: Mutex<Option<Connection>>,
     /// Motivo de o índice não ter aberto, para mostrar na tela.
@@ -32,7 +34,7 @@ fn texto(e: anyhow::Error) -> String {
     format!("{e:#}")
 }
 
-impl Estado {
+impl Janela {
     /// Lista de recentes (vazia se o índice não abriu).
     fn recentes(&self) -> Vec<RecentProject> {
         let db = self.db.lock().expect("índice local travado");
@@ -62,7 +64,7 @@ pub struct EstadoInicial {
 
 /// Versão, recentes e aviso do índice local.
 #[tauri::command]
-pub fn estado_inicial(estado: State<'_, Estado>) -> EstadoInicial {
+pub fn estado_inicial(estado: State<'_, Janela>) -> EstadoInicial {
     EstadoInicial {
         versao: env!("CARGO_PKG_VERSION"),
         recentes: estado.recentes(),
@@ -75,7 +77,7 @@ pub fn estado_inicial(estado: State<'_, Estado>) -> EstadoInicial {
 
 /// Tira um projeto da lista de recentes (a pasta não é tocada) e devolve a lista nova.
 #[tauri::command]
-pub fn esquecer_recente(estado: State<'_, Estado>, pasta: String) -> Res<Vec<RecentProject>> {
+pub fn esquecer_recente(estado: State<'_, Janela>, pasta: String) -> Res<Vec<RecentProject>> {
     if let Some(db) = estado.db.lock().expect("índice local travado").as_ref() {
         projeto::forget_project(db, &PathBuf::from(&pasta)).map_err(texto)?;
     }
@@ -97,7 +99,8 @@ pub async fn escolher_pasta(janela: WebviewWindow, titulo: String) -> Res<Option
     })
     .await
     .map_err(|e| e.to_string())?;
-    Ok(r.and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
+    Ok(r.and_then(|p| p.into_path().ok())
+        .map(|p| p.display().to_string()))
 }
 
 /// Abre a caixa "escolher arquivo". `None` = cancelou.
@@ -113,7 +116,8 @@ pub async fn escolher_arquivo(janela: WebviewWindow, titulo: String) -> Res<Opti
     })
     .await
     .map_err(|e| e.to_string())?;
-    Ok(r.and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
+    Ok(r.and_then(|p| p.into_path().ok())
+        .map(|p| p.display().to_string()))
 }
 
 /// Abre a caixa "salvar como", já com o nome do arquivo. `None` = cancelou.
@@ -130,13 +134,14 @@ pub async fn escolher_destino(janela: WebviewWindow, nome: String) -> Res<Option
     })
     .await
     .map_err(|e| e.to_string())?;
-    Ok(r.and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
+    Ok(r.and_then(|p| p.into_path().ok())
+        .map(|p| p.display().to_string()))
 }
 
 // --- Projeto ----------------------------------------------------------------------------------
 
 /// Carrega o projeto da pasta e o põe nos recentes.
-fn carregar(estado: &Estado, pasta: &str) -> Res<ProjetoTela> {
+fn carregar(estado: &Janela, pasta: &str) -> Res<ProjetoTela> {
     let raiz = PathBuf::from(pasta);
     let p = projeto::open_project(&raiz).map_err(texto)?;
     estado.lembrar(&raiz, &p.info.name);
@@ -145,35 +150,40 @@ fn carregar(estado: &Estado, pasta: &str) -> Res<ProjetoTela> {
 
 /// Cria um projeto na pasta escolhida e já o abre.
 #[tauri::command]
-pub fn criar_projeto(estado: State<'_, Estado>, pasta: String, nome: String) -> Res<ProjetoTela> {
+pub fn criar_projeto(estado: State<'_, Janela>, pasta: String, nome: String) -> Res<ProjetoTela> {
     projeto::initialize_project(&PathBuf::from(&pasta), &nome).map_err(texto)?;
     carregar(&estado, &pasta)
 }
 
 /// Abre (ou recarrega) o projeto da pasta.
 #[tauri::command]
-pub fn abrir_projeto(estado: State<'_, Estado>, pasta: String) -> Res<ProjetoTela> {
+pub fn abrir_projeto(estado: State<'_, Janela>, pasta: String) -> Res<ProjetoTela> {
     carregar(&estado, &pasta)
 }
 
 /// Registra um arquivo novo como artefato (revisão 1).
 #[tauri::command]
 pub fn adicionar_artefato(
-    estado: State<'_, Estado>,
+    estado: State<'_, Janela>,
     pasta: String,
     arquivo: String,
     autor: String,
     nota: String,
 ) -> Res<ProjetoTela> {
-    projeto::add_artifact(&PathBuf::from(&pasta), &PathBuf::from(arquivo), &autor, &nota)
-        .map_err(texto)?;
+    projeto::add_artifact(
+        &PathBuf::from(&pasta),
+        &PathBuf::from(arquivo),
+        &autor,
+        &nota,
+    )
+    .map_err(texto)?;
     carregar(&estado, &pasta)
 }
 
 /// Registra uma revisão nova de um artefato, a partir da revisão-base escolhida.
 #[tauri::command]
 pub fn adicionar_revisao(
-    estado: State<'_, Estado>,
+    estado: State<'_, Janela>,
     pasta: String,
     artefato: Uuid,
     base: Option<Uuid>,
@@ -216,7 +226,7 @@ pub struct MelhoriaSalva {
 /// Grava uma melhoria nova (`melhoria = null`) ou uma atualização.
 #[tauri::command]
 pub fn salvar_melhoria(
-    estado: State<'_, Estado>,
+    estado: State<'_, Janela>,
     pasta: String,
     melhoria: Option<Uuid>,
     rascunho: ImprovementDraft,
@@ -230,4 +240,57 @@ pub fn salvar_melhoria(
         melhoria: ev.improvement_id,
         sequencia: ev.sequence,
     })
+}
+
+// --- Reserva (check-out / check-in) e ciclo de vida -------------------------------------------
+
+/// Reserva o artefato para edição (a tela exporta a versão antes, se o usuário quiser).
+#[tauri::command]
+pub fn reservar(
+    estado: State<'_, Janela>,
+    pasta: String,
+    artefato: Uuid,
+    autor: String,
+    nota: String,
+) -> Res<ProjetoTela> {
+    reserva::reservar(&PathBuf::from(&pasta), artefato, &autor, &nota).map_err(texto)?;
+    carregar(&estado, &pasta)
+}
+
+/// Cancela uma reserva (a própria; a de outra pessoa só com `forcar` e justificativa).
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub fn cancelar_reserva(
+    estado: State<'_, Janela>,
+    pasta: String,
+    artefato: Uuid,
+    reserva: Uuid,
+    autor: String,
+    forcar: bool,
+    nota: String,
+) -> Res<ProjetoTela> {
+    reserva::cancelar(
+        &PathBuf::from(&pasta),
+        artefato,
+        reserva,
+        &autor,
+        forcar,
+        &nota,
+    )
+    .map_err(texto)?;
+    carregar(&estado, &pasta)
+}
+
+/// Muda o estado do artefato (Em trabalho, Em revisão, Liberado, Obsoleto).
+#[tauri::command]
+pub fn mudar_estado(
+    estado: State<'_, Janela>,
+    pasta: String,
+    artefato: Uuid,
+    para: Estado,
+    autor: String,
+    nota: String,
+) -> Res<ProjetoTela> {
+    ciclo::mudar_estado(&PathBuf::from(&pasta), artefato, para, &autor, &nota).map_err(texto)?;
+    carregar(&estado, &pasta)
 }

@@ -173,7 +173,7 @@
       <fieldset class="border-t border-borda pt-3">
         <legend class="mb-1 t-cartao font-semibold">Artefatos relacionados</legend>
         {#if app.projeto!.artefatos.length === 0}
-          <p class="t-legenda text-texto-3">Cadastre artefatos na tela Artefatos e revisões para vinculá-los aqui.</p>
+          <p class="t-legenda text-texto-3">Cadastre artefatos na tela Artefatos para vinculá-los aqui.</p>
         {:else}
           <div class="grid grid-cols-2 gap-x-3 gap-y-1">
             {#each app.projeto!.artefatos as a (a.id)}

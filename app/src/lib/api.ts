@@ -3,7 +3,7 @@
 // Fora da janela do EngVault (navegador, `pnpm dev`) não há Rust: em desenvolvimento, as chamadas
 // vão para o modo de demonstração (`demo.ts`, dados de exemplo em memória) para dar para ver e
 // ajustar as telas. Na versão compilada o modo de demonstração nem entra no pacote.
-import type { EstadoInicial, MelhoriaSalva, Projeto, Rascunho, Recente } from './tipos';
+import type { EstadoCiclo, EstadoInicial, MelhoriaSalva, Projeto, Rascunho, Recente } from './tipos';
 
 /** `true` dentro da janela do EngVault (Tauri). */
 export const noDesktop = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -39,6 +39,12 @@ export const api = {
     chamar<Projeto>('adicionar_revisao', { pasta, artefato, base, arquivo, autor, nota }),
   exportarRevisao: (pasta: string, revisao: string, destino: string) =>
     chamar<void>('exportar_revisao', { pasta, revisao, destino }),
+  reservar: (pasta: string, artefato: string, autor: string, nota: string) =>
+    chamar<Projeto>('reservar', { pasta, artefato, autor, nota }),
+  cancelarReserva: (pasta: string, artefato: string, reserva: string, autor: string, forcar: boolean, nota: string) =>
+    chamar<Projeto>('cancelar_reserva', { pasta, artefato, reserva, autor, forcar, nota }),
+  mudarEstado: (pasta: string, artefato: string, para: EstadoCiclo, autor: string, nota: string) =>
+    chamar<Projeto>('mudar_estado', { pasta, artefato, para, autor, nota }),
   salvarMelhoria: (pasta: string, melhoria: string | null, rascunho: Rascunho, autor: string, nota: string) =>
     chamar<MelhoriaSalva>('salvar_melhoria', { pasta, melhoria, rascunho, autor, nota }),
 };

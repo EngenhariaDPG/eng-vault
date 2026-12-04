@@ -2,7 +2,7 @@
 
 Aplicativo desktop local-first, desenvolvido em Rust, para controle de revisões de arquivos de projetos de engenharia. O MVP permite manter projetos locais ou dentro de uma pasta sincronizada pelo Google Drive for desktop.
 
-> **Estado:** protótipo MVP 0.2 em desenvolvimento. Não usar como sistema de liberação de produto, registro legal ou fonte única de dados críticos sem validação e controles adicionais.
+> **Estado:** protótipo MVP 0.3 em desenvolvimento. Funções do Autodesk Vault entram aos poucos — ver [`docs/roteiro-vault.md`](docs/roteiro-vault.md). Não usar como sistema de liberação de produto, registro legal ou fonte única de dados críticos sem validação e controles adicionais.
 
 ## Interface
 
@@ -17,10 +17,17 @@ Atalhos: `Alt+1` artefatos, `Alt+2` Kaizen, `N` novo, `F5` atualizar do disco, `
 ## Estrutura do código
 
 ```text
-nucleo/     regras (revisões, Kaizen) — sem interface, com os testes
+nucleo/     regras — projeto.rs (versões), ciclo.rs (estados), reserva.rs (check-out), kaizen.rs — com os testes
 src-tauri/  janela Tauri: comandos que a tela chama (comandos.rs) e o formato da tela (tela.rs)
 app/        telas em Svelte (telas/, lib/ui/ copiados do Eng), modo de demonstração em lib/demo.ts
 ```
+
+## Como no Autodesk Vault (desde a 0.3)
+
+- **Versão** (`v1`, `v2`…) é cada arquivo registrado; **revisão** (`Rev. 0`, `Rev. 1`…) é a emissão formal, dada ao liberar.
+- **Reservar** (check-out): exporta a versão atual e mostra aos outros computadores que você está editando. **Registrar alteração** (check-in) devolve a reserva. A reserva de outra pessoa só sai forçando, com justificativa.
+- **Estados**: Em trabalho → Em revisão → Liberado → Obsoleto. Só Em trabalho aceita versão nova; Liberado abre "nova revisão" para voltar a editar. Arquivo reservado não muda de estado.
+- Sem servidor não há trava rígida: reservas feitas offline ao mesmo tempo aparecem como **conflito** quando o Drive sincroniza.
 
 ## O que já está no MVP
 

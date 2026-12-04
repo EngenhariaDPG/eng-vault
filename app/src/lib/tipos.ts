@@ -33,12 +33,56 @@ export interface Revisao {
   disponivel: boolean;
 }
 
+/** Estado no ciclo de vida (`ciclo::Estado`, snake_case). */
+export type EstadoCiclo = 'em_trabalho' | 'em_revisao' | 'liberado' | 'obsoleto';
+
+/** Uma mudança de estado. */
+export interface EventoCiclo {
+  event_id: string;
+  artifact_id: string;
+  sequence: number;
+  parent_event_id: string | null;
+  de: EstadoCiclo;
+  para: EstadoCiclo;
+  /** versão no momento da mudança */
+  revision_id: string;
+  /** revisão formal dada na liberação ("0", "1"…) */
+  revisao_formal: string | null;
+  autor: string;
+  nota: string;
+  created_at: string;
+}
+
+/** Um evento de reserva (check-out). */
+export interface EventoReserva {
+  event_id: string;
+  artifact_id: string;
+  acao: 'reservar' | 'concluir' | 'cancelar' | 'forcar';
+  reserva_id: string | null;
+  revision_id: string | null;
+  autor: string;
+  computador: string;
+  nota: string;
+  created_at: string;
+}
+
 /** Um arquivo controlado. */
 export interface Artefato {
   id: string;
   nome: string;
   divergente: boolean;
+  /** versões (v1, v2…); o nome ficou da 0.2 */
   revisoes: Revisao[];
+  estado: EstadoCiclo;
+  estados_permitidos: EstadoCiclo[];
+  /** última revisão formal ("0", "1"…), se já foi liberado */
+  revisao_formal: string | null;
+  versao_liberada: string | null;
+  ciclo_divergente: boolean;
+  ciclo: EventoCiclo[];
+  /** reservas ativas: mais de uma = conflito */
+  reservas: EventoReserva[];
+  historico_reservas: EventoReserva[];
 }
 
 /** Os campos que se preenchem numa melhoria (`ImprovementDraft`). */
