@@ -1,0 +1,13 @@
+{
+  "formato": 1,
+  "publicado_em": "2026-12-28",
+  "programas": {
+    "eng-vault": {
+      "versao": "0.5.0",
+      "arquivo": "EngVault-setup.exe",
+      "sha256": "02c282ba8d22750f6899266da93a95fadf7a284e89b06babc443dfb86ffba938",
+      "tamanho": 3690391,
+      "url": "https://raw.githubusercontent.com/EngenhariaDPG/eng-vault/instaladores/EngVault-setup.exe"
+    }
+  }
+}
