@@ -4,6 +4,20 @@ Aplicativo desktop local-first, desenvolvido em Rust, para controle de revisões
 
 > **Estado:** protótipo MVP 0.5 em desenvolvimento. Funções do Autodesk Vault entram aos poucos — ver [`docs/roteiro-vault.md`](docs/roteiro-vault.md). Não usar como sistema de liberação de produto, registro legal ou fonte única de dados críticos sem validação e controles adicionais.
 
+## Download
+
+**Versão 0.5.0** — [instalador para Windows](https://raw.githubusercontent.com/EngenhariaDPG/eng-vault/instaladores/EngVault-setup.exe)
+(`EngVault-setup.exe`, ~3,5 MB, instala só para o usuário, sem precisar de administrador). Também na
+[página de Releases](https://github.com/EngenhariaDPG/eng-vault/releases/latest) e no **Eng Launcher**, que avisa
+das versões novas sozinho.
+
+> O instalador ainda não é assinado digitalmente: o Windows mostra "O Windows protegeu o computador".
+> Clique em **Mais informações → Executar assim mesmo**.
+
+Publicar uma versão nova: gerar o instalador (ver "Instalador Windows" abaixo) e rodar
+`scripts/publicar-instalador.sh target/x86_64-pc-windows-gnu/release/bundle/nsis/EngVault_<versão>_x64-setup.exe`.
+O ramo `instaladores` recebe o instalador e o `versoes.json`; em até 30 minutos o Eng Launcher mostra "Atualizar".
+
 ## Interface
 
 Desde a 0.2 o EngVault usa o mesmo visual da suíte Eng (Eng CRM / Eng ERP): Tauri 2 + Svelte 5 +
