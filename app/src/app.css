@@ -1,0 +1,261 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  /* tema claro "papel": a folha de desenho */
+  --fundo: #eef0ec;
+  --superficie: #fbfbf9;
+  --superficie-2: #f2f3ef;
+  --borda: #d9dcd5;
+  --borda-forte: #c2c7bf;
+  --texto: #1b1f24;
+  /* [F6-R05] o texto sobre as cores cheias (botão principal, contador do sino): branco no claro */
+  --sobre-cor: #ffffff;
+  --texto-2: #4f5862;
+  --texto-3: #74808b;
+  --acento: #13739f;
+  --acento-forte: #0d5a7d;
+  --acento-suave: #dceef6;
+  --ok: #1f7a54;
+  --ok-suave: #dcf0e6;
+  --alerta: #8a5a00;
+  --alerta-suave: #f7ebd2;
+  --perigo: #b42318;
+  /* [F6-R01] o azul das situações (em andamento): o mesmo nos dois programas. Não é o acento, que no
+     ERP é índigo (erp/tema.css), para a mesma situação ter a mesma cor no CRM e no ERP */
+  --azul: #13739f;
+  --azul-suave: #dceef6;
+  --perigo-suave: #fbe6e3;
+  --barra: #e3e6e0;
+  --sombra: none;
+  color-scheme: light;
+}
+
+/* tema padrão (2.5): grafite, como a área de trabalho de um programa de CAD */
+:root.dark {
+  --fundo: #1b1f24;
+  --superficie: #22272d;
+  --superficie-2: #2a2f36;
+  --borda: #343b43;
+  --borda-forte: #454d56;
+  --texto: #e6e9ec;
+  /* no escuro as cores cheias são claras: o texto sobre elas é escuro (contraste de 4,5:1 ou mais) */
+  --sobre-cor: #0e1a22;
+  --texto-2: #a9b2bb;
+  --texto-3: #808a94;
+  --acento: #2fa4d9;
+  --acento-forte: #5cc0ee;
+  --acento-suave: #173a4c;
+  --ok: #4cc38a;
+  --ok-suave: #173d30;
+  --alerta: #f0b357;
+  --alerta-suave: #45331a;
+  --perigo: #f2857e;
+  --azul: #2fa4d9;
+  --azul-suave: #173a4c;
+  --perigo-suave: #4a2323;
+  --barra: #16191d;
+  --sombra: none;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-fundo: var(--fundo);
+  --color-superficie: var(--superficie);
+  --color-superficie-2: var(--superficie-2);
+  --color-borda: var(--borda);
+  --color-borda-forte: var(--borda-forte);
+  --color-texto: var(--texto);
+  --color-sobre-cor: var(--sobre-cor);
+  --color-texto-2: var(--texto-2);
+  --color-texto-3: var(--texto-3);
+  --color-acento: var(--acento);
+  --color-acento-forte: var(--acento-forte);
+  --color-acento-suave: var(--acento-suave);
+  --color-ok: var(--ok);
+  --color-ok-suave: var(--ok-suave);
+  --color-alerta: var(--alerta);
+  --color-alerta-suave: var(--alerta-suave);
+  --color-perigo: var(--perigo);
+  --color-azul: var(--azul);
+  --color-azul-suave: var(--azul-suave);
+  --color-perigo-suave: var(--perigo-suave);
+  --color-barra: var(--barra);
+  --font-sans: 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', Consolas, ui-monospace, monospace;
+}
+
+/* Os quatro tamanhos de texto dos dois programas (fase 6 do acabamento, F6-R03, docs/acabamento/fase-6.md).
+   Nenhuma tela usa tamanho solto (text-[13px], text-lg…): a revisão automática aponta (F6-R06). */
+@utility t-pagina {
+  /* título de página e os números grandes */
+  font-size: 20px;
+  line-height: 28px;
+}
+@utility t-cartao {
+  /* título de cartão, de janela e de seção */
+  font-size: 14px;
+  line-height: 20px;
+}
+@utility t-texto {
+  /* o texto das telas, dos campos e dos botões */
+  font-size: 13px;
+  line-height: 19px;
+}
+@utility t-legenda {
+  /* legenda, rótulo, etiqueta, a linha de explicação */
+  font-size: 12px;
+  line-height: 16px;
+}
+
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background: var(--fundo);
+  color: var(--texto);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+}
+
+#app {
+  height: 100%;
+}
+
+::selection {
+  background: var(--acento-suave);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--borda-forte) transparent;
+}
+
+@layer components {
+  .card {
+    @apply rounded-[4px] border border-borda bg-superficie;
+  }
+  .card-titulo {
+    @apply flex min-h-9 items-center justify-between gap-2 rounded-t-[4px] border-b border-borda bg-superficie-2 px-4 py-1.5 t-cartao font-semibold text-texto;
+  }
+  .btn {
+    @apply inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-[2px] border border-borda-forte bg-superficie-2 px-3 t-texto font-medium whitespace-nowrap text-texto transition-colors select-none hover:bg-superficie-2 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primario {
+    @apply border-acento bg-acento text-sobre-cor hover:bg-acento-forte;
+  }
+  .btn-perigo {
+    @apply border-perigo/40 text-perigo hover:bg-perigo-suave;
+  }
+  .btn-ok {
+    @apply border-ok bg-ok text-sobre-cor hover:opacity-90;
+  }
+  /* [F6-R06] a opção escolhida num grupo de escolhas (filtro de prazo, classificação): não é uma ação,
+     então não usa o azul cheio do botão principal; fica marcada como a aba escolhida */
+  .btn-escolhido {
+    @apply border-acento/60 bg-acento-suave text-acento;
+  }
+  .btn-fantasma {
+    @apply border-transparent bg-transparent shadow-none hover:bg-superficie-2;
+  }
+  .btn-sm {
+    @apply h-7 px-2 t-legenda;
+  }
+  .input {
+    @apply h-8 w-full rounded-[2px] border border-borda-forte bg-superficie px-2.5 t-texto text-texto outline-none placeholder:text-texto-3 focus:border-acento focus:ring-2 focus:ring-acento/20 disabled:bg-superficie-2 disabled:text-texto-2;
+  }
+  textarea.input {
+    @apply h-auto min-h-20 py-1.5 leading-snug;
+  }
+  select.input {
+    @apply pr-7;
+  }
+  .input-erro {
+    @apply border-perigo focus:border-perigo focus:ring-perigo/20;
+  }
+  /* F3-R07/R08 (ADR 0049): numa ficha que abre só para ler (o grupo de campos desligado), o campo
+     perde a cara de caixa de digitar e vira texto: sem borda, sem fundo, sem a seta da lista */
+  /* campo só de leitura (F3-R07..R09): o fieldset desligado, ou o campo desligado numa ficha fora do rascunho */
+  fieldset:disabled .input,
+  .so-leitura .input:disabled {
+    @apply border-transparent bg-transparent px-0 text-texto shadow-none;
+    appearance: none;
+  }
+  fieldset:disabled textarea.input,
+  .so-leitura textarea.input:disabled {
+    @apply min-h-0;
+    /* !important: a classe utilitária `resize-y` do campo vem numa camada que ganha desta */
+    resize: none !important;
+  }
+  fieldset:disabled .input::placeholder,
+  .so-leitura .input:disabled::placeholder {
+    color: transparent;
+  }
+  .rotulo {
+    @apply mb-1 block t-legenda font-medium text-texto-2;
+  }
+  .tabela {
+    @apply w-full border-collapse t-texto;
+  }
+  .tabela th {
+    @apply sticky top-0 z-[1] border-b border-borda bg-superficie-2 px-3 py-1.5 text-left t-legenda font-medium tracking-[0.08em] text-texto-3 uppercase;
+  }
+  .tabela td {
+    @apply border-b border-borda px-3 py-1.5 align-middle;
+  }
+  .tabela tbody tr {
+    @apply transition-colors;
+  }
+  .tabela tbody tr.clicavel {
+    @apply cursor-pointer hover:bg-acento-suave/60;
+  }
+  .tabela tbody tr.selecionada {
+    @apply bg-acento-suave;
+  }
+  .num {
+    @apply text-right whitespace-nowrap tabular-nums;
+  }
+  .kbd {
+    @apply rounded-[2px] border border-borda-forte bg-superficie-2 px-1 font-mono t-legenda text-texto-2;
+  }
+  .link {
+    @apply cursor-pointer text-acento hover:underline;
+  }
+  .titulo-pagina {
+    @apply t-pagina font-semibold text-texto;
+  }
+  .sub {
+    @apply t-legenda text-texto-2;
+  }
+  .grade-form {
+    @apply grid grid-cols-2 gap-x-3 gap-y-3;
+  }
+  .grade-form .inteiro {
+    @apply col-span-2;
+  }
+  .codigo {
+    @apply font-mono t-legenda whitespace-nowrap;
+  }
+  /* faixa de ferramentas (2.5) */
+  .faixa {
+    @apply flex flex-wrap items-stretch rounded-[4px] border border-borda bg-superficie-2;
+  }
+  .faixa-grupo {
+    @apply flex flex-col border-r border-borda px-2 pt-1.5 pb-1 last:border-r-0;
+  }
+  .faixa-botoes {
+    @apply flex flex-1 items-start gap-1;
+  }
+  .faixa-nome {
+    @apply pt-1 text-center text-[9px] font-medium tracking-[0.1em] text-texto-3 uppercase;
+  }
+  .faixa-botao {
+    @apply flex min-h-14 w-[72px] cursor-pointer flex-col items-center gap-1 rounded-[2px] border border-transparent px-1 py-1 text-center t-legenda leading-tight text-texto transition-colors hover:border-borda-forte hover:bg-superficie disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-transparent disabled:hover:bg-transparent;
+  }
+  .faixa-botao.destaque {
+    @apply border-borda-forte bg-superficie;
+  }
+}

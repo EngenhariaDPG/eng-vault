@@ -1,0 +1,33 @@
+/* EngVault: o mesmo estilo do Eng CRM e do Eng ERP (`app.css`, copiado do ENG-CLAUDE), com outra
+   paleta — acento âmbar/cobre e um grafite puxado para o marrom — para não confundir os programas
+   abertos lado a lado (mesma ideia do `erp/tema.css`). Só as cores mudam: tipografia, espaçamentos
+   e componentes são os do `app.css`. As cores de situação (ok, alerta, perigo, azul) ficam iguais
+   às da suíte, para a mesma situação ter a mesma cor em todos os programas. */
+
+:root {
+  /* claro "papel" */
+  --fundo: #efede8;
+  --superficie: #fcfbf9;
+  --superficie-2: #f4f1eb;
+  --borda: #ddd7cd;
+  --borda-forte: #c7bfb2;
+  /* cobre: texto branco sobre ele com contraste acima de 4,5:1 */
+  --acento: #a5571a;
+  --acento-forte: #844412;
+  --acento-suave: #f5e6d5;
+  --barra: #e7e3db;
+}
+
+:root.dark {
+  /* grafite (padrão, como nos programas de CAD) */
+  --fundo: #1d1b19;
+  --superficie: #252220;
+  --superficie-2: #2d2a27;
+  --borda: #3a3632;
+  --borda-forte: #4d4842;
+  /* âmbar: claro no escuro; o texto sobre ele é escuro (`--sobre-cor` do app.css) */
+  --acento: #e9a04d;
+  --acento-forte: #f4bd7a;
+  --acento-suave: #46321c;
+  --barra: #171513;
+}

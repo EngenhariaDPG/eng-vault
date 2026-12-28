@@ -1,0 +1,23 @@
+# Roda no GitHub (Actions) a cada publicação do ramo `instaladores`: cria a Release "v<versão>" com o instalador,
+# marcada como a mais nova (é para onde o README aponta). A versão vem do versoes.json do próprio ramo.
+# O GitHub não deixa a sessão do Claude criar Releases, mas deixa este fluxo, com a permissão do repositório.
+name: Release do instalador
+on:
+  push:
+    branches: [instaladores]
+permissions:
+  contents: write
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cria a Release da versão
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSAO=$(python3 -c "import json; p=json.load(open('versoes.json'))['programas']; print(next(iter(p.values()))['versao'])")
+          ARQUIVO=$(python3 -c "import json; p=json.load(open('versoes.json'))['programas']; print(next(iter(p.values()))['arquivo'])")
+          # republicar a mesma versão troca a Release dela; versões antigas ficam como estavam
+          gh release delete "v$VERSAO" --yes --cleanup-tag || true
+          gh release create "v$VERSAO" "$ARQUIVO" --title "v$VERSAO" --notes-file VERSOES.md --target "$GITHUB_SHA" --latest
